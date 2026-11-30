@@ -82,7 +82,7 @@ class LangfuseTraceSource:
         if window.get("start") is None or window.get("end") is None:
             raise ValueError("Langfuse ingestion requires an explicit start and end time")
 
-        observations: dict[str, list[dict]] = defaultdict(list)
+        occurrences: dict[str, list[dict]] = defaultdict(list)
         cursors: list[str] = []
         page_count = 0
         empty_pages = 0
@@ -106,7 +106,7 @@ class LangfuseTraceSource:
             page = response["data"]
             for observation in page:
                 _validate_observation(observation, page_count + 1)
-                observations[observation["traceId"]].append(observation)
+                occurrences[observation["id"]].append(observation)
 
             page_count += 1
             last_page_size = len(page)
@@ -118,9 +118,37 @@ class LangfuseTraceSource:
             if cursor is None:
                 break
 
+        # The v2 API can return the same observation id more than once (observed
+        # on Cloud: identical payloads except startTime/endTime). Deduplicate
+        # deterministically so ingestion does not depend on pagination order:
+        # occurrences whose non-time fields disagree are a data-integrity
+        # conflict and their trace is judged incomplete; otherwise the first
+        # occurrence by (startTime, endTime, canonical-json) wins.
+        observations: dict[str, list[dict]] = defaultdict(list)
+        conflict_trace_ids: set[str] = set()
+        duplicate_observation_ids = 0
+        for observation_id, items in sorted(occurrences.items()):
+            if len(items) > 1:
+                duplicate_observation_ids += 1
+                non_time_payloads = {
+                    _canonical_json(item, exclude=("startTime", "endTime"))
+                    for item in items
+                }
+                if len(non_time_payloads) > 1:
+                    conflict_trace_ids.add(items[0]["traceId"])
+                    continue
+                chosen = min(items, key=_dedup_sort_key)
+            else:
+                chosen = items[0]
+            observations[chosen["traceId"]].append(chosen)
+
         traces = []
         incomplete_traces = []
-        for trace_id, items in sorted(observations.items()):
+        for trace_id in sorted(set(observations) | conflict_trace_ids):
+            if trace_id in conflict_trace_ids:
+                incomplete_traces.append(trace_id)
+                continue
+            items = observations[trace_id]
             roots = [
                 item for item in items
                 if item.get("isRootObservation") is True or item.get("parentObservationId") is None
@@ -141,8 +169,10 @@ class LangfuseTraceSource:
             "pages": page_count,
             "empty_pages": empty_pages,
             "last_page_size": last_page_size,
-            "observations": sum(len(items) for items in observations.values()),
-            "traces": len(observations),
+            "observations": sum(len(items) for items in occurrences.values()),
+            "duplicate_observation_ids": duplicate_observation_ids,
+            "conflict_trace_ids": len(conflict_trace_ids),
+            "traces": len(set(observations) | conflict_trace_ids),
             "incomplete_traces": len(incomplete_traces),
             "incomplete_trace_ids": incomplete_traces[:20],
             "returned_traces": len(traces),
@@ -183,6 +213,19 @@ def _decode_json(body: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Langfuse API response must be a JSON object")
     return value
+
+
+def _canonical_json(observation: dict, exclude: tuple[str, ...] = ()) -> str:
+    payload = {key: value for key, value in observation.items() if key not in exclude}
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+
+
+def _dedup_sort_key(observation: dict) -> tuple:
+    return (
+        observation.get("startTime") or "",
+        observation.get("endTime") or "",
+        _canonical_json(observation),
+    )
 
 
 def _validate_page(response: dict, page_number: int) -> None:

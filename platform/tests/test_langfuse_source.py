@@ -3,7 +3,7 @@ from http.client import IncompleteRead
 
 from platform.app.langfuse_source import LangfuseTraceSource
 from platform.app.langfuse_source import LangfuseHttpError
-from platform.app.trace_source import TRACE_KEYS, SPAN_KEYS, SPAN_OPTIONAL_KEYS
+from platform.app.trace_source import TRACE_KEYS, SPAN_KEYS, SPAN_OPTIONAL_KEYS, to_epoch
 
 
 class FakeTransport:
@@ -170,6 +170,59 @@ class LangfuseTraceSourceTest(unittest.TestCase):
         list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
 
         self.assertEqual(2, transport.calls)
+
+    def test_duplicate_observation_ids_dedup_deterministic_regardless_of_page_order(self):
+        earlier = observation("obs-1", startTime="2026-01-02T03:04:05Z", endTime="2026-01-02T03:04:07Z")
+        later = observation("obs-1", startTime="2026-01-02T03:05:05Z", endTime="2026-01-02T03:05:07Z")
+
+        def run(pages):
+            source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+            traces = list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+            return source, traces
+
+        forward, traces_forward = run([
+            {"data": [dict(earlier)], "meta": {"cursor": "cursor-1"}},
+            {"data": [dict(later)], "meta": {"cursor": None}},
+        ])
+        reverse, traces_reverse = run([
+            {"data": [dict(later)], "meta": {"cursor": "cursor-1"}},
+            {"data": [dict(earlier)], "meta": {"cursor": None}},
+        ])
+
+        self.assertEqual(1, len(traces_forward))
+        self.assertEqual(traces_forward, traces_reverse)
+        self.assertEqual(1, len(traces_forward[0]["spans"]))
+        self.assertEqual(to_epoch(earlier["startTime"]), traces_forward[0]["spans"][0]["ts_start"])
+        self.assertEqual(to_epoch(earlier["endTime"]), traces_forward[0]["spans"][0]["ts_end"])
+        self.assertEqual(1, forward.traversal["duplicate_observation_ids"])
+        self.assertEqual(2, forward.traversal["observations"])
+        self.assertEqual(0, forward.traversal["conflict_trace_ids"])
+        self.assertEqual(0, reverse.traversal["conflict_trace_ids"])
+
+    def test_conflicting_duplicate_marks_trace_incomplete(self):
+        original = observation("obs-1")
+        conflicting = observation("obs-1", name="mutated", startTime="2026-01-02T03:06:05Z")
+        pages = [{"data": [original, conflicting], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        traces = list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual([], traces)
+        self.assertEqual(1, source.traversal["duplicate_observation_ids"])
+        self.assertEqual(1, source.traversal["conflict_trace_ids"])
+        self.assertEqual(1, source.traversal["incomplete_traces"])
+        self.assertEqual(["trace-1"], source.traversal["incomplete_trace_ids"])
+
+    def test_conflict_on_one_observation_drops_whole_trace(self):
+        root = observation("obs-1")
+        child = observation("obs-2", parentObservationId="obs-1", isRootObservation=False, type="TOOL", name="api_call")
+        conflicting_child = observation("obs-2", parentObservationId="obs-1", isRootObservation=False, type="TOOL", name="mutated")
+        pages = [{"data": [root, child, conflicting_child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        traces = list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual([], traces)
+        self.assertEqual(1, source.traversal["conflict_trace_ids"])
+        self.assertEqual(1, source.traversal["incomplete_traces"])
 
     def test_builds_from_endpoint_config(self):
         profile = {"baseUrl": "https://langfuse.example", "capabilities": {"observationsApi": "v2"}}

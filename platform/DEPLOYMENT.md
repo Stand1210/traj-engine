@@ -517,6 +517,20 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   code_hash 行，按流程再发布）。
 - 回滚：`intentKMode` 改回 `bag-median` 重启 + 触发新 R2；旧结构记录保留只读。
 
+### 3.15 阶段 B：Langfuse 摄取确定性去重（2026-11-30）
+
+- 背景：Cloud v2 observations 接口会重复返回同一观测 id（实测 160 个，仅
+  `startTime`/`endTime` 不同），导致摄取结果随分页顺序不确定（root 重复 →
+  轨迹被判 incomplete 丢失；span 重复 → 同一 span 出现两次）。
+- `platform/app/langfuse_source.py`：按观测 id 分组去重，非时间字段冲突判
+  incomplete（显式计数），否则按 `(startTime, endTime, canonical-json)` 取
+  首条；`traversal` 新增 `duplicate_observation_ids`/`conflict_trace_ids`。
+- 无 schema 变更、无新增三方件、无 embedding 模型变更；`code_hash` 不覆盖
+  `platform/app/`，bench 无需再发布。
+- 验证：`test_langfuse_source.py` 13/13（含页序无关确定性、冲突判
+  incomplete、冲突丢整条轨迹三例）；真实 Cloud 同窗两轮拉取字节一致
+  （见 `platform/var/b1_dedup_verify.log`）。
+
 ## 4. M6.0 生产交付与验收闭环
 
 ### 4.1 一键初始化、升级与启动

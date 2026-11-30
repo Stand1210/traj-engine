@@ -131,12 +131,16 @@
       弃权率 53%→1.4%、纯度 1.0000；离线双模式 A/B（同 2000 trace）top-5 告警
       两边均 5/5 TP，告警质量不回退
 
-### 阶段 B：摄取确定性去重 —— 待实施
+### 阶段 B：摄取确定性去重 —— 🔄 实施完成，真实数据终验中（2026-11-30）
 
 > Cloud 重复观测实测：160 个重复 id 全部仅 `startTime`/`endTime` 不同（其余字节
-> 相同）。去重规则已定：按 id 分组、非时间字段冲突仍判 incomplete、否则取
-> (startTime, endTime, canonical-json) 首条。落点 `langfuse_source.py` +
-> `test_langfuse_source.py` 扩展。
+> 相同）。决策归档 `DESIGN.md` §7.12；部署记录 `DEPLOYMENT.md` §3.15。
+> 要点：`langfuse_source.py` 按观测 id 分组，非时间字段冲突判 incomplete（显式
+> 计数），否则按 `(startTime, endTime, canonical-json)` 取首条——与分页顺序
+> 无关；`traversal` 新增 `duplicate_observation_ids`/`conflict_trace_ids`。
+- [x] 去重实现 + 页序无关确定性
+- [x] 单元测试 13/13（含冲突判 incomplete、冲突丢整条轨迹）；平台全套 164/164
+- [ ] 真实 Cloud 同窗两轮拉取字节一致终验（进行中，API 分页较慢）
 
 ### 阶段 C：演示环境数据复活与调度巡检 —— 待实施
 

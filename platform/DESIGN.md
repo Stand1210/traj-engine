@@ -1449,6 +1449,28 @@ n=1000 牺牲异常捕获）。
   `intent_k_stability`，随冻结结构入 `structure_versions.state_json`，R1 复用
   不影响（打分只贴标签，不重选 k）。
 
+### 7.12 ★决策：Langfuse 摄取按观测 id 确定性去重（2026-11-30，阶段 B）
+
+**问题**：Cloud v2 observations 分页接口会把同一观测 id 返回多次（实测 160 个
+重复 id，非时间字段字节相同、仅 `startTime`/`endTime` 不同）。重复观测进入
+`observations[traceId]` 列表后：若重复的是 root，则 `len(roots)!=1` 被判
+incomplete 静默丢轨迹；若是普通 span，则同一 span 在轨迹中出现两次——两种
+结果都随分页到达顺序变化，**摄取不确定**（同一窗口两轮拉取可得到不同轨迹集）。
+
+- **规则**：按观测 id 分组。非时间字段（除 `startTime`/`endTime` 外的 canonical
+  JSON）存在冲突 → 判数据完整性冲突，**整条轨迹按 incomplete 处理**（沿用既有
+  incomplete 通道，显式计数而非静默）；否则按
+  `(startTime, endTime, canonical-json)` 升序取首条——与分页到达顺序无关，
+  摄取结果字节确定。
+- **可观测性**：`traversal` 新增 `duplicate_observation_ids` 与
+  `conflict_trace_ids` 计数，经 `sourceTraversal` 进 Run 报告。
+- **被拒方案**：① 后到达覆盖先到达（依赖分页顺序，不确定）；② 时间字段也纳入
+  冲突判定（Cloud 实测重复 id 的时间字段本就不同，会把正常重复全判冲突）；
+  ③ 在 kernel `ingest.normalize` 层去重（分层错误：重复是传输层现象，且那时
+  已丢失观测 id 与原始载荷，无法判定冲突）。
+- **边界说明**：去重发生在轨迹组装与采样之前，`max_traces` 截断语义不变；
+  `traces`/`observations` 计数口径不变（观测总数仍含重复出现次数）。
+
 ---
 
 ## 8. 待决清单

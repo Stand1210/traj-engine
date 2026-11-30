@@ -254,6 +254,10 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
     重新激活 YAML（E4 起 YAML 缺项不再静默零约束）。
   - 停用编码器后必须触发新 R2 重建结构，否则 R1 会显式失败（防止静默降级，
     属预期行为）；回滚矩阵见 `DEPLOYMENT.md` §3.13。
+  - Langfuse 摄取自阶段 B 起按观测 id 确定性去重：同一窗口重复拉取结果字节
+    一致；Run 报告 `sourceTraversal` 中的 `duplicate_observation_ids` 是接口
+    侧重复计数（正常现象），`conflict_trace_ids` 大于 0 才是数据完整性问题
+    （对应轨迹按 incomplete 显式丢弃，可数可审计）。
 
 ## 4. 结果解读
 
