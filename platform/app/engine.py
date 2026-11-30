@@ -128,6 +128,7 @@ class RunEngine:
         self.r2_training_cost = float(performance["r2TrainingQuadraticCostSeconds"])
         self.persist_batch_size = int(performance["persistBatchSize"])
         self.score_batch_size = int(performance["scoreBatchSize"])
+        self.intent_k_mode = str(performance["intentKMode"])
         self.executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="traj-run")
         self.canceled_runs: set[str] = set()
 
@@ -267,6 +268,7 @@ class RunEngine:
                         training,
                         ontology_id or source_ref,
                         intent_encoder=self.intent_encoder,
+                        intent_k_mode=self.intent_k_mode,
                         ontology_override=ontology_override,
                     )
                     frozen_state = training_result["frozen_state"]
@@ -279,6 +281,7 @@ class RunEngine:
                         ontology_id or source_ref,
                         frozen_state=frozen_state,
                         intent_encoder=self.intent_encoder,
+                        intent_k_mode=self.intent_k_mode,
                         ontology_override=ontology_override,
                         run_mode="R2" if training is not None else None,
                         score_sink=lambda row: handle.write(

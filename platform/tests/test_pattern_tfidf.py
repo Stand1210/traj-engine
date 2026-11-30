@@ -1,6 +1,7 @@
 """E3: execution-view structural vectorizer (methodology 5.3 route A) contract tests."""
 import copy
 import json
+import random
 import unittest
 from pathlib import Path
 
@@ -140,6 +141,55 @@ class ClusterViewsStructuralTest(unittest.TestCase):
     def test_unknown_recipe_raises(self):
         with self.assertRaises(ValueError):
             cluster.cluster_views(self._feats(), seed=7, pattern_recipe="bogus:v9")
+
+    def test_unknown_intent_k_mode_raises(self):
+        with self.assertRaises(ValueError):
+            cluster.cluster_views(self._feats(), seed=7, intent_k_mode="bogus")
+
+    def test_default_mode_omits_intent_k_provenance(self):
+        # Byte-compat contract: default mode must not add report keys.
+        _, info = cluster.cluster_views(self._feats(), seed=7)
+        self.assertNotIn("intent_k_mode", info)
+        self.assertNotIn("intent_k_stability", info)
+
+    def test_stability_mode_is_deterministic_and_stable(self):
+        # Flat-silhouette landscape: two macro intents with paraphrase sub-structure.
+        rng = random.Random(19)
+        feats = []
+        for macro in (0.0, 30.0):
+            for sub in (0.0, 1.5):
+                for i in range(20):
+                    feats.append(_feat(
+                        "m%ss%si%d" % (macro, sub, i),
+                        [macro + sub + rng.gauss(0, 0.3),
+                         macro - sub + rng.gauss(0, 0.3),
+                         rng.gauss(0, 0.3), rng.gauss(0, 0.3)],
+                        ["a", "b", "c"]))
+        outs = []
+        infos = []
+        for seed in (5, 17, 29):
+            cluster.reset_cache()
+            a, info = cluster.cluster_views(
+                feats, seed=seed, eval_m=len(feats), r_runs=5,
+                intent_k_mode="stability")
+            outs.append(a)
+            infos.append(info)
+        # determinism: same seed, same output
+        cluster.reset_cache()
+        a1, i1 = cluster.cluster_views(feats, seed=5, eval_m=len(feats), r_runs=5,
+                                       intent_k_mode="stability")
+        self.assertEqual(outs[0], a1)
+        self.assertEqual(infos[0], i1)
+        for a, info in zip(outs, infos):
+            self.assertEqual("stability", info["intent_k_mode"])
+            stab = info["intent_k_stability"]
+            self.assertTrue(stab)
+            best_k = max(stab, key=stab.get)
+            self.assertEqual(info["n_intent_clusters"], best_k)
+            # the flat landscape must not explode into novelty: macros are far apart
+            self.assertLessEqual(info["novelty_rate"], 0.2)
+            self.assertEqual(2, info["n_intent_clusters"])
+
 
 
 class FrozenStructuralGateTest(unittest.TestCase):

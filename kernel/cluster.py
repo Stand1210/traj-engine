@@ -47,6 +47,22 @@ R_RUNS = 8
 # lattice point and flagged 30-45% of well behaved traffic as novel.
 CONSENSUS_THRESHOLD = 0.35
 K_MAX = 6
+# Intent-view model-order selection. "bag-median" (the historical rule) takes the
+# per-bag silhouette argmax and then the median k over bags. On traffic whose silhouette
+# landscape is flat across k - many paraphrase variants of a few macro intents - the
+# per-bag argmax is noise, the bags split their vote between two orders, and the median
+# of an even vote count can land on a k no bag voted for; the consensus partition then
+# oscillates run to run and the instability channel misfires (abstain rates of 0.03 vs
+# 0.47 on the same corpus, same seed, different sample). "stability" instead keeps the
+# per-bag labels of EVERY candidate k (the kmeans fits exist anyway), builds one
+# consensus per k, and selects the k with the highest mean co-association margin - the
+# textbook consensus-clustering rule (Monti et al.): model order is the most stable
+# partition, not the luckiest per-bag silhouette. The score is threshold-free, so the
+# consensus dial still moves novelty and nothing else. Ties go to the larger k: merging
+# well-separated classes is as stable as splitting them, so plain argmax would
+# under-select the order on cleanly separated multi-intent traffic.
+INTENT_K_MODE = "bag-median"
+INTENT_K_MODES = ("bag-median", "stability")
 # The pattern view is a workflow taxonomy, so its model order comes from the pluggable
 # business ontology rather than from a global constant: the ontology declares how many
 # execution patterns the business has, and the search is allowed that many plus headroom for
@@ -879,7 +895,11 @@ def _jitter_emb(emb, sigma, rng):
 
 
 def cluster_views(features, threshold=CONSENSUS_THRESHOLD, seed=42, eval_m=EVAL_M, r_runs=R_RUNS,
-                  n_declared_patterns=None, pattern_recipe=PATTERN_TOKEN_RECIPE):
+                  n_declared_patterns=None, pattern_recipe=PATTERN_TOKEN_RECIPE,
+                  intent_k_mode=INTENT_K_MODE):
+    if intent_k_mode not in INTENT_K_MODES:
+        raise ValueError("unknown intent k mode: %r (known: %s)"
+                         % (intent_k_mode, ", ".join(INTENT_K_MODES)))
     rng = random.Random(seed)
     n = len(features)
     m = min(eval_m, n)
@@ -889,39 +909,67 @@ def cluster_views(features, threshold=CONSENSUS_THRESHOLD, seed=42, eval_m=EVAL_
     dim = len(emb[0]) if emb and emb[0] else 0
 
     sigma_e = JITTER_EMB_FRAC * _emb_scale(emb, rng) if dim else 0.0
-    runs_i = []
     kmax = max(2, min(K_MAX, m - 1))
-    for _ in range(r_runs):
-        # Bagging (Monti et al. consensus clustering): refit on a bootstrap resample, then
-        # label the out-of-bag points by nearest bag centroid. Two reasons this replaces the
-        # jitter-only resampling it supersedes:
-        #   * The perturbation is a *sampling* perturbation, so it moves exactly the points
-        #     that are genuinely undecided. Additive noise of a fixed scale perturbs every
-        #     point equally: on well-separated traffic it changes nothing (consensus stays
-        #     1.000 and the view reports no uncertainty at all), and on heavily overlapping
-        #     traffic it still changes nothing, because the noise is small next to the
-        #     intrinsic spread. Either way the consensus matrix came out binary, so the
-        #     novelty channel - the mechanism that is supposed to say "this trace belongs to
-        #     no task class I have seen" - never fired: 0.07% on a regime whose Bayes error
-        #     is 14%.
-        #   * Plain subsampling would leave the out-of-bag points unlabelled in that run, so
-        #     ~37% of pairs would receive no vote and their co-association would be
-        #     indistinguishable from disagreement. Nearest-centroid labelling gives every
-        #     pair a vote in every run, which is what makes the frequency interpretable.
-        bag = [rng.randrange(m) for _ in range(m)]
-        e_bag = _jitter_emb([emb[i] for i in bag], sigma_e, rng)
-        best, bcen = None, None
-        for k in range(2, kmax + 1):
-            lab, cen = kmeans_cent(e_bag, k, rng)
-            sc = silhouette(e_bag, lab, rng)
-            if best is None or sc > best:
-                best, bcen = sc, cen
-        if not bcen:
-            runs_i.append(list(range(m)))
-            continue
-        runs_i.append([min(range(len(bcen)), key=lambda c, i=i: euclid(emb[i], bcen[c]))
-                       for i in range(m)])
-    cid_i, cons_i, groups_i = _consensus(runs_i, m, threshold)
+    k_stability = None
+    if intent_k_mode == "stability":
+        # Ensemble-level model order (see INTENT_K_MODE): every bag fits every
+        # candidate k anyway, so keep each k's labels, build one consensus per k,
+        # and take the most stable partition instead of the noisiest per-bag argmax.
+        per_k_runs = {}
+        for _ in range(r_runs):
+            bag = [rng.randrange(m) for _ in range(m)]
+            e_bag = _jitter_emb([emb[i] for i in bag], sigma_e, rng)
+            for k in range(2, kmax + 1):
+                lab, cen = kmeans_cent(e_bag, k, rng)
+                if not cen:
+                    per_k_runs.setdefault(k, []).append(list(range(m)))
+                    continue
+                per_k_runs.setdefault(k, []).append(
+                    [min(range(len(cen)), key=lambda c, i=i: euclid(emb[i], cen[c]))
+                     for i in range(m)])
+        k_stability = {}
+        best_s, best_k = None, None
+        cid_i, cons_i, groups_i = {}, [], {}
+        for k in sorted(per_k_runs):
+            cid_k, cons_k, groups_k = _consensus(per_k_runs[k], m, threshold)
+            s = (sum(cons_k) / float(m)) if m else 0.0
+            k_stability[k] = round(s, 6)
+            if best_s is None or s > best_s + 1e-12 or (k > best_k and s > best_s - 1e-12):
+                best_s, best_k = s, k
+                cid_i, cons_i, groups_i = cid_k, cons_k, groups_k
+    else:
+        runs_i = []
+        for _ in range(r_runs):
+            # Bagging (Monti et al. consensus clustering): refit on a bootstrap resample, then
+            # label the out-of-bag points by nearest bag centroid. Two reasons this replaces the
+            # jitter-only resampling it supersedes:
+            #   * The perturbation is a *sampling* perturbation, so it moves exactly the points
+            #     that are genuinely undecided. Additive noise of a fixed scale perturbs every
+            #     point equally: on well-separated traffic it changes nothing (consensus stays
+            #     1.000 and the view reports no uncertainty at all), and on heavily overlapping
+            #     traffic it still changes nothing, because the noise is small next to the
+            #     intrinsic spread. Either way the consensus matrix came out binary, so the
+            #     novelty channel - the mechanism that is supposed to say "this trace belongs to
+            #     no task class I have seen" - never fired: 0.07% on a regime whose Bayes error
+            #     is 14%.
+            #   * Plain subsampling would leave the out-of-bag points unlabelled in that run, so
+            #     ~37% of pairs would receive no vote and their co-association would be
+            #     indistinguishable from disagreement. Nearest-centroid labelling gives every
+            #     pair a vote in every run, which is what makes the frequency interpretable.
+            bag = [rng.randrange(m) for _ in range(m)]
+            e_bag = _jitter_emb([emb[i] for i in bag], sigma_e, rng)
+            best, bcen = None, None
+            for k in range(2, kmax + 1):
+                lab, cen = kmeans_cent(e_bag, k, rng)
+                sc = silhouette(e_bag, lab, rng)
+                if best is None or sc > best:
+                    best, bcen = sc, cen
+            if not bcen:
+                runs_i.append(list(range(m)))
+                continue
+            runs_i.append([min(range(len(bcen)), key=lambda c, i=i: euclid(emb[i], bcen[c]))
+                           for i in range(m)])
+        cid_i, cons_i, groups_i = _consensus(runs_i, m, threshold)
 
     skels = [collapse(sq) for sq in seqs]
     sig, _nseq = action_saliency(skels)
@@ -1074,4 +1122,10 @@ def cluster_views(features, threshold=CONSENSUS_THRESHOLD, seed=42, eval_m=EVAL_
         "k_intent_consensus": len(groups_i),
         "k_pattern_consensus": len(groups_p),
     }
+    if intent_k_mode != INTENT_K_MODE:
+        # Provenance for non-default model-order selection; omitted in the default
+        # mode so existing reports stay byte-identical.
+        info["intent_k_mode"] = intent_k_mode
+        info["intent_k_stability"] = k_stability
+    return out, info
     return out, info

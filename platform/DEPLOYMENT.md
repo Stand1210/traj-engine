@@ -501,6 +501,22 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 | 本体 YAML 回退 | `POST /api/v1/ontologies/{id}/versions/{version}/activate` 重新激活旧版本 | 已实测 v3→v2→v3；只影响后续 R2，R1 本体来自冻结结构不受影响 |
 | 模型包回退/更换 | 替换目录 + `verify_model_assets` + 重启；换模型必须更新注册表并触发新 R2 | 缓存 key 绑定指纹，不会误命中旧模型结果 |
 
+### 3.14 阶段 A 弃权率治理：intentKMode 部署记录（2026-11-28）
+
+- 背景：E5 遗留弃权率 53%，根因为平 silhouette 下 bag-median 中位 k 双稳
+  （完整根因链与证伪杠杆见 `DESIGN.md` §7.11）。
+- `platform/config/performance.yaml` 新增：
+  - `intentKMode: stability`：R2 训练时意图簇 k 的选择模式。允许值
+    `bag-median`（内核默认，bench 冻结行为）与 `stability`（按逐包共识稳定度
+    S(k) 选 k，生产修复值）。非法值启动即 `ValueError`。
+- 生效范围：**仅 R2 训练聚类**；R1 复用冻结结构只贴标签、不重选 k，不受该键
+  影响。切换模式后需对各本体触发一次新 R2 使结构按新模式重建。
+- 无 schema 变更、无新增三方件、无 embedding 模型变更；`code_hash` 随
+  `kernel/cluster.py` 变更升版，bench 默认模式产物经实测字节不变
+  （scores.jsonl 8/8 sha 一致，matrixcheck 差异仅为 report.md 头部
+  code_hash 行，按流程再发布）。
+- 回滚：`intentKMode` 改回 `bag-median` 重启 + 触发新 R2；旧结构记录保留只读。
+
 ## 4. M6.0 生产交付与验收闭环
 
 ### 4.1 一键初始化、升级与启动

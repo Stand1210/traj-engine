@@ -3,6 +3,8 @@ from pathlib import Path
 
 import yaml
 
+from kernel import cluster as _cluster
+
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG_ROOT = ROOT / "platform" / "config"
@@ -76,6 +78,7 @@ def load_performance_config(path: Path = CONFIG_ROOT / "performance.yaml") -> di
     batch_size = int(config.get("persistBatchSize", 500))
     score_batch_size = int(config.get("scoreBatchSize", 1000))
     max_traces = int(config.get("projectDefaultMaxTracesPerRun", 100000))
+    intent_k_mode = str(config.get("intentKMode", _cluster.INTENT_K_MODE))
     if limit < 0 or limit == 1:
         raise ValueError("R2 training limit must be 0 for auto mode or at least 2 for manual mode")
     if auto_budget <= 0 or full_cost < 0 or training_cost <= 0:
@@ -86,6 +89,10 @@ def load_performance_config(path: Path = CONFIG_ROOT / "performance.yaml") -> di
         raise ValueError("score batch size must be positive")
     if max_traces < 1:
         raise ValueError("project quota default must be positive")
+    if intent_k_mode not in _cluster.INTENT_K_MODES:
+        raise ValueError(
+            "intentKMode must be one of: " + ", ".join(_cluster.INTENT_K_MODES)
+        )
     return {
         "r2TrainingLimit": limit,
         "r2AutoBudgetSeconds": auto_budget,
@@ -94,6 +101,7 @@ def load_performance_config(path: Path = CONFIG_ROOT / "performance.yaml") -> di
         "persistBatchSize": batch_size,
         "scoreBatchSize": score_batch_size,
         "projectDefaultMaxTracesPerRun": max_traces,
+        "intentKMode": intent_k_mode,
     }
 
 

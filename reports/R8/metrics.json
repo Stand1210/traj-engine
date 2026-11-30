@@ -243,7 +243,7 @@
     "purity_intent": 1.0,
     "purity_pattern": 0.9869907565902089
   },
-  "code_hash": "d229ab802e5a01bf",
+  "code_hash": "56f9dfa3f147cc34",
   "cold_start": false,
   "data_quality": {
     "conf_downgrade_rate": 1.0,
@@ -649,12 +649,12 @@
   },
   "spec_hash": "469f903d257a4288",
   "timings": {
-    "baseline": 0.29886460304260254,
-    "cluster": 78.30982899665833,
-    "detect": 0.839836835861206,
-    "ingest_features": 2.431976079940796,
-    "score": 0.1032552719116211
+    "baseline": 0.43291449546813965,
+    "cluster": 121.69797825813293,
+    "detect": 1.195120096206665,
+    "ingest_features": 3.3278777599334717,
+    "score": 0.15421652793884277
   },
   "title": "foreign ontology",
-  "wall_s": 83.15071725845337
+  "wall_s": 128.35954093933105
 }

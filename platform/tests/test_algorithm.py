@@ -54,6 +54,25 @@ class ProductionAlgorithmTest(unittest.TestCase):
             persisted = [json.loads(line) for line in (report_dir / "scores.jsonl").read_text(encoding="utf-8").splitlines()]
             self.assertEqual(100, len(persisted))
 
+    def test_intent_k_mode_is_threaded_to_clustering(self):
+        traces = []
+        with (ROOT / "data" / "bench_v1" / "R1" / "traces.jsonl").open(encoding="utf-8") as handle:
+            for line in handle:
+                traces.append(json.loads(line))
+                if len(traces) == 100:
+                    break
+
+        default_result, _ = run_production(traces, "ontology-kmode-default")
+        stability_result, _ = run_production(
+            traces, "ontology-kmode-stability", intent_k_mode="stability"
+        )
+
+        default_info = default_result["frozen_state"]["cluster_info"]
+        stability_info = stability_result["frozen_state"]["cluster_info"]
+        self.assertNotIn("intent_k_mode", default_info)
+        self.assertEqual("stability", stability_info["intent_k_mode"])
+        self.assertIn("intent_k_stability", stability_info)
+
     def test_streaming_score_output_is_equivalent_to_list_output(self):
         traces = []
         with (ROOT / "data" / "bench_v1" / "R1" / "traces.jsonl").open(encoding="utf-8") as handle:

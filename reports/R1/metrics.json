@@ -240,7 +240,7 @@
     "purity_intent": 1.0,
     "purity_pattern": 0.9994503984611157
   },
-  "code_hash": "d229ab802e5a01bf",
+  "code_hash": "56f9dfa3f147cc34",
   "cold_start": false,
   "data_quality": {
     "conf_downgrade_rate": 1.0,
@@ -631,12 +631,12 @@
   },
   "spec_hash": "007a872125bac9bb",
   "timings": {
-    "baseline": 0.2769453525543213,
-    "cluster": 93.27570390701294,
-    "detect": 1.188286304473877,
-    "ingest_features": 5.052374601364136,
-    "score": 0.18644309043884277
+    "baseline": 0.4585261344909668,
+    "cluster": 153.22953128814697,
+    "detect": 2.2469499111175537,
+    "ingest_features": 8.401011943817139,
+    "score": 0.3020498752593994
   },
   "title": "bimodal main path",
-  "wall_s": 101.32407927513123
+  "wall_s": 167.5494167804718
 }

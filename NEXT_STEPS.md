@@ -95,7 +95,7 @@
 > 详细报告见 `platform/E5_VALIDATION_REPORT.md`；实施记录见修复计划「阶段 E5 实施记录」。
 > 要点：新旧对照（同窗口同 200 trace）意图簇 1→6、cell 意图纯度 0.74→1.00、
 > ARI 0.10→0.29；告警抽样 5/5 根因与 trace 证据一致；附带修复 YAML 加权列表元数校验。
-> 遗留量化代价：弃权率 53%（novelty 阈值偏保守 + 训练样本不足）、R2 训练耗时 5.9×。
+> 遗留量化代价：弃权率 53%（**归因已被阶段 A 修正，见下**）、R2 训练耗时 5.9×。
 - [x] 旧结构 vs 新结构对比报告（新旧 cell 仅生成 lineage，不合并历史基线）
 - [x] 真实 Cloud 数据诊断：文本覆盖率、embedding 参与率、聚类可分性、novelty 与弃权率、
       告警可解释性、耗时与内存
@@ -114,6 +114,33 @@
 - [x] 资源评估：内存、磁盘、首次加载时间、批推理吞吐
 - [x] 回滚方案；更新 `DEPLOYMENT.md` / `INTRANET_HANDOFF.md` / `USAGE_GUIDE.md`
 - [x] 验收：内网按文档完成一次冷启动端到端 Run；权重缺失/hash 错误时启动失败且报错可操作
+
+### 阶段 A：弃权率治理（E5 遗留项）—— ✅ 已完成（2026-11-28）
+
+> 内网迁移前四项（A→B→C→E）之第一项。实施记录见修复计划「阶段 A 实施记录」；
+> 决策归档 `DESIGN.md` §7.11；部署记录 `DEPLOYMENT.md` §3.14。
+> 要点：真根因是平 silhouette 下 bag-median 中位 k 双稳（E5 的"阈值偏保守 +
+> 训练样本不足"归因被实测证伪）；kernel 新增 `intent_k_mode`，`stability` 模式
+> 按逐包共识稳定度 S(k) 选 k，离线弃权 1.0%~4.4%、纯度 1.0；经用户裁定以平台
+> 配置 `intentKMode: stability` 启用，内核默认与 bench 已发布指标零扰动
+> （默认模式 scores.jsonl 8/8 字节一致）。
+- [x] 根因链逐环节实测（弃权轨迹定位、silhouette 平坦度、中位 k 双稳）
+- [x] 证伪杠杆记录：训练窗放大、r_runs 调大/调奇、novelty 阈值、混合规则 ε
+- [x] kernel `intent_k_mode` + 平台配置透传 + provenance 发射
+- [x] 生产确认：真实 Cloud 11-12 全天窗 R2（n=2000，run-a741a537cd694695）
+      弃权率 53%→1.4%、纯度 1.0000；离线双模式 A/B（同 2000 trace）top-5 告警
+      两边均 5/5 TP，告警质量不回退
+
+### 阶段 B：摄取确定性去重 —— 待实施
+
+> Cloud 重复观测实测：160 个重复 id 全部仅 `startTime`/`endTime` 不同（其余字节
+> 相同）。去重规则已定：按 id 分组、非时间字段冲突仍判 incomplete、否则取
+> (startTime, endTime, canonical-json) 首条。落点 `langfuse_source.py` +
+> `test_langfuse_source.py` 扩展。
+
+### 阶段 C：演示环境数据复活与调度巡检 —— 待实施
+
+### 阶段 E：文档易用性 —— 待实施
 
 ## 四、非目标与红线（全程遵守）
 

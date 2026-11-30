@@ -305,6 +305,35 @@ kind::action::tool} × saliency {off, on} + 现方案基线，结果 `platform/t
 - **验证**：新增 `VerifyModelAssetsScriptTest` 2 项；平台测试 155/155；
   reprocheck 8/8 字节一致；scorecard IN SYNC。
 
+### 阶段 A 实施记录（2026-11-28，E5 遗留弃权率治理）
+
+> 背景：E5 报告的遗留项"弃权率 53%（novelty 阈值偏保守 + 训练样本不足）"。
+> 本阶段实测**修正了这一归因**：阈值与训练窗均被证伪，真根因在 k 选择机制。
+
+- **根因链（逐环节实测）**：99 条弃权中 87 条为正常轨迹、全部位于同 gt intent
+  子簇边界；逐包 silhouette 在 k=2..6 平坦（差距在小数点后三位）→ argmax 退化
+  为噪声 → `_consensus` 包间中位 k 双稳（偶数 `r_runs=8` 时中位可落到无包投过
+  的 k）→ novelty 通道误标。证伪杠杆：训练窗放大（n=2000 弃权 0.034~0.471 随
+  样本/种子非单调）、`r_runs` 9/24（不收敛且成本 ×3）、阈值拨盘（n=2000 无
+  影响）。
+- **修复**：`kernel/cluster.py` 新增 `intent_k_mode`。默认 `"bag-median"`
+  **字节不变**（fixture hash 前后一致；两新键仅非默认发射）；`"stability"`
+  模式保留逐包标签、按平均共识度 S(k) 选 k（无阈值量、同分取大 k）。
+  离线 3 种子 × n=1000/2000：弃权 1.0%~4.4%（原 3%~74%），纯度 1.0。
+- **落地形态（用户裁定）**：平台 `performance.yaml` `intentKMode: stability`，
+  内核默认不动——bench 全表证据显示 stability 在 gt 真细分 regime 并簇
+  （R2/R8 ARI 1.0→0.743、R4→0.929）；混合规则"最细且 S≥max−ε"被 S(k) 全表
+  证伪（R1 与 R2 之间无可分离 ε）。决策全文 `DESIGN.md` §7.11；部署记录
+  `DEPLOYMENT.md` §3.14。
+- **验证**：kernel 新增 3 用例 + 平台新增 3 用例；平台全套测试 161/161；
+  invariants 22/22；reprocheck 8/8 字节一致；bench 默认模式 8/8 ALL-PASS 且
+  指标与已发布值逐格一致（reports/ 按流程再发布，scorecard IN SYNC）。
+- **生产确认（2026-11-30，真实 Cloud 11-12 全天窗）**：R2（n=2000 全量，
+  run-a741a537cd694695）弃权率 1.4%（E5 基线 53%）、纯度 1.0000、provenance
+  记录 `intent_k_mode=stability` 与 S(k) 全表；R1 同窗复跑一致。离线双模式
+  A/B（同 2000 trace 同处理）：bag-median k=4 弃权 36.0% vs stability k=2
+  弃权 1.4%，top-5 告警两边均 5/5 TP，告警质量不回退。
+
 ### 阶段 E5：真实数据验证与对比
 
 交付：

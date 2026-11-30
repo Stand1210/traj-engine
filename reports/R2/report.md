@@ -1,6 +1,6 @@
 # 基准跑分报告 R2 - trimodal
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `52470f48253b25a6`｜代码 `d229ab802e5a01bf`｜n=4000（可归簇 3757，覆盖率 0.939）｜冷启动 False｜墙钟 93.3s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `52470f48253b25a6`｜代码 `56f9dfa3f147cc34`｜n=4000（可归簇 3757，覆盖率 0.939）｜冷启动 False｜墙钟 137.3s
 - 生成器真值：真实格子数 9｜异常率 0.0745｜异常类型 {"error": 22, "hallucinated_number": 45, "illegal_step": 22, "latency_spike": 46, "loop": 30, "missing_step": 29, "token_bloat": 40, "truncation": 33, "unfinished": 31}
 - 端到端时延分布 p50/p90/p99 = 3.05 / 67.13 / 152.98
 
@@ -112,5 +112,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 4.58, "cluster": 85.61, "baseline": 0.33, "detect": 1.12, "score": 0.13}
+- 计时 {"ingest_features": 5.6, "cluster": 126.8, "baseline": 0.53, "detect": 1.66, "score": 0.17}
 

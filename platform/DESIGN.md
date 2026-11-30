@@ -1412,6 +1412,43 @@ Langfuse metadata 透传），E2 把平台侧编码器落地为可生产的离�
   YAML（会把存量 tier0 种子 YAML 全部打成非法，迁移成本高于合并语义收益）；
   预检查新项独立成端点（扩大 API 面，放进既有 `/precheck` 即可）。
 
+### 7.11 ★决策：意图簇 k 选择新增 `stability` 模式，平台配置启用、内核默认不动（2026-11-28，阶段 A 弃权率治理）
+
+**问题**：E5 真实 Cloud 数据弃权率 53%。根因链（逐环节实测）：87/99 条弃权轨迹为
+正常轨迹且全部位于同 gt intent 子簇边界 → 逐包 silhouette 在 k=2..6 平坦（差距在
+小数点后三位）→ argmax 退化为噪声 → `_consensus` 的包间中位 k 双稳（偶数
+`r_runs=8` 时中位可落到没有任何包投过的 k）→ novelty 通道误标正常轨迹。
+已证伪杠杆：训练窗放大（n=2000 弃权 0.034~0.471 随样本/种子非单调摆动）；
+`r_runs` 调大/调奇（9 与 24 均不收敛且成本 ×3）；novelty 阈值拨盘（n=2000 无影响、
+n=1000 牺牲异常捕获）。
+
+- **机制**：`kernel/cluster.py` 新增 `intent_k_mode`。默认 `"bag-median"` 保持
+  **字节不变**（fixture hash 前后一致；`intent_k_mode`/`intent_k_stability` 两键仅
+  非默认模式发射）。`"stability"` 模式让每个包对每个 k 出标签、按平均共识度 S(k)
+  选 k——无新增阈值量、同分取大 k，消除"中位落票外 k"的双稳。
+- **效果（离线 3 种子 × n=1000/2000 六跑）**：弃权 1.0%~4.4%（原 3%~74%），
+  簇纯度 1.0 不回退。
+- **生产确认（2026-11-30，真实 Cloud 11-12 全天窗 n=2000）**：R2 训练
+  （`r2TrainingLimit=2000` 全量无抽稀，run-a741a537cd694695）弃权率
+  **1.4%**（E5 基线 53%），cell 意图纯度 1.0000，k=2（S 全表随结构留痕）。
+  同数据同处理的离线双模式 A/B：bag-median k=4 弃权 36.0% vs stability
+  k=2 弃权 1.4%，两边 top-5 告警均 5/5 TP——**模式切换不回退告警质量**。
+- **落地形态 = 平台配置，不动内核默认（用户裁定 2026-11-28）**：
+  `platform/config/performance.yaml` 新增 `intentKMode: stability`，经
+  `load_performance_config` 校验 → `RunEngine.intent_k_mode` → `run_production`
+  → `cluster.cluster_views`。**理由**：bench 八 regime 全表 S(k) 证据显示
+  stability 在 gt 真细分的 regime 上反而并簇（R2/R8 ARI 1.0→0.743、R4→0.929、
+  R3 0.752→0.587）——bench 的可分性足够好，bag-median 的票决机制在那里是对的；
+  弃权病根是生产真实数据的平 silhouette，修复只应作用于生产路径。bench 已发布
+  指标零扰动（默认模式 scores.jsonl 8/8 字节一致实测）。
+- **被拒方案**：① 内核默认切 stability（bench R2/R4/R8 账面 ARI 下降，且惩罚了
+  没有病的路径）；② 混合规则"最细且 S(k) ≥ max−ε 的 k"——被 S(k) 全表证伪：
+  R1 S₃=0.924 与 R2 S₃=0.815 之间不存在可分离的 ε（R8 还会误选 k=5）；
+  ③ 见上"已证伪杠杆"三条。
+- **provenance**：非默认模式时 `cluster_info` 携带 `intent_k_mode` 与逐 k
+  `intent_k_stability`，随冻结结构入 `structure_versions.state_json`，R1 复用
+  不影响（打分只贴标签，不重选 k）。
+
 ---
 
 ## 8. 待决清单

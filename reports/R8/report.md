@@ -1,6 +1,6 @@
 # 基准跑分报告 R8 - foreign ontology
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `469f903d257a4288`｜代码 `d229ab802e5a01bf`｜n=3000（可归簇 2921，覆盖率 0.974）｜冷启动 False｜墙钟 83.2s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `469f903d257a4288`｜代码 `56f9dfa3f147cc34`｜n=3000（可归簇 2921，覆盖率 0.974）｜冷启动 False｜墙钟 128.4s
 - 生成器真值：真实格子数 9｜异常率 0.0803｜异常类型 {"error": 20, "hallucinated_number": 34, "illegal_step": 18, "latency_spike": 40, "loop": 27, "missing_step": 26, "token_bloat": 29, "truncation": 20, "unfinished": 27}
 - 端到端时延分布 p50/p90/p99 = 4.27 / 68.90 / 166.05
 
@@ -112,5 +112,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 2.43, "cluster": 78.31, "baseline": 0.3, "detect": 0.84, "score": 0.1}
+- 计时 {"ingest_features": 3.33, "cluster": 121.7, "baseline": 0.43, "detect": 1.2, "score": 0.15}
 

@@ -7,6 +7,8 @@ from platform.app.config import load_performance_config
 from platform.app.engine import RunEngine, select_r2_training_traces
 from platform.scripts.performance_baseline import ScaleTraceSource, load_base_traces, run_baseline
 
+from kernel.cluster import INTENT_K_MODES
+
 
 class PerformanceBaselineTest(unittest.TestCase):
     def test_scale_source_clones_unique_trace_ids(self):
@@ -46,6 +48,21 @@ class PerformanceBaselineTest(unittest.TestCase):
     def test_performance_config_is_validated(self):
         config = load_performance_config()
         self.assertTrue(config["r2TrainingLimit"] == 0 or config["r2TrainingLimit"] >= 2)
+        self.assertIn(config["intentKMode"], INTENT_K_MODES)
+
+    def test_performance_config_rejects_unknown_intent_k_mode(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "performance.yaml"
+            path.write_text("intentKMode: bogus\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                load_performance_config(path)
+
+    def test_engine_adopts_configured_intent_k_mode(self):
+        engine = RunEngine(db_path=":memory:", max_workers=1)
+        try:
+            self.assertEqual(load_performance_config()["intentKMode"], engine.intent_k_mode)
+        finally:
+            engine.close()
 
     def test_r2_training_selection_is_deterministic_and_bounded(self):
         traces = [{"trace_id": f"trace-{index}"} for index in range(101)]

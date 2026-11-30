@@ -4,6 +4,12 @@ r2TrainingLimit: 0
 r2AutoBudgetSeconds: 3600
 r2FullCostPerTraceSeconds: 0.022
 r2TrainingQuadraticCostSeconds: 0.020
+# Intent cluster model order (k) selection for R2 training. The kernel default
+# "bag-median" is benchmark-frozen; "stability" selects k by per-bag consensus
+# stability S(k) and is the production remediation for flat-silhouette
+# abstention (see platform/DESIGN.md). Applies to R2 training only; R1 scoring
+# reuses the frozen structure and is unaffected.
+intentKMode: stability
 persistBatchSize: 500
 scoreBatchSize: 1000
 projectDefaultMaxTracesPerRun: 100000

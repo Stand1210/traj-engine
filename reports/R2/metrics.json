@@ -239,7 +239,7 @@
     "purity_intent": 1.0,
     "purity_pattern": 0.9981368112856002
   },
-  "code_hash": "d229ab802e5a01bf",
+  "code_hash": "56f9dfa3f147cc34",
   "cold_start": false,
   "data_quality": {
     "conf_downgrade_rate": 1.0,
@@ -630,12 +630,12 @@
   },
   "spec_hash": "52470f48253b25a6",
   "timings": {
-    "baseline": 0.33212876319885254,
-    "cluster": 85.61321568489075,
-    "detect": 1.1211295127868652,
-    "ingest_features": 4.584368705749512,
-    "score": 0.13294243812561035
+    "baseline": 0.5307002067565918,
+    "cluster": 126.79822158813477,
+    "detect": 1.6581974029541016,
+    "ingest_features": 5.600779056549072,
+    "score": 0.17194151878356934
   },
   "title": "trimodal",
-  "wall_s": 93.25256133079529
+  "wall_s": 137.34392285346985
 }

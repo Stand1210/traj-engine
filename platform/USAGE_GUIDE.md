@@ -244,9 +244,12 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 - **运维要点（E5/E6 实测）**：
   - 启动前可用 `python -m platform.scripts.verify_model_assets --root <模型包目录>`
     人工校验离线模型包（退出码 0 才算通过）；冷启动至健康约 45s 属正常。
-  - 训练样本较小时（如 200 条）弃权率可能较高（E5 实测约 50%）——这是
-    显式弃权而非错误，扩大 R2 训练窗或积累样本后会下降；弃权 trace 不进入
-    cell，但低分/规则类告警不受影响。
+  - ~~训练样本较小时弃权率可能较高，扩大训练窗会下降~~（该归因已被阶段 A
+    实测证伪）。弃权率高的真根因是意图 silhouette 平坦时 k 选择双稳；
+    自阶段 A 起生产默认 `intentKMode: stability`（`performance.yaml`），
+    实测弃权率降至 1%~5%。若仍见高弃权率，先检查该配置是否被覆盖，再考虑
+    触发新 R2；弃权 trace 不进入 cell，但低分/规则类告警不受影响。
+    根因链见 `DESIGN.md` §7.11。
   - Run 的 `degraded` 字段列出本体 YAML 未钉住的治理键；出现时应补全并
     重新激活 YAML（E4 起 YAML 缺项不再静默零约束）。
   - 停用编码器后必须触发新 R2 重建结构，否则 R1 会显式失败（防止静默降级，

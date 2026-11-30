@@ -196,6 +196,7 @@ def run_production(
     intent_encoder=None,
     pattern_recipe: str | None = None,
     ontology_override: dict | None = None,
+    intent_k_mode: str | None = None,
 ) -> tuple[dict, list[dict]]:
     traces = list(traces)
     if not traces:
@@ -241,6 +242,7 @@ def run_production(
             ontology,
             anchor_version,
             pattern_recipe=pattern_recipe,
+            intent_k_mode=intent_k_mode,
         )
     else:
         assigns = _assign_frozen(feature_rows, frozen_state)
@@ -559,6 +561,7 @@ def _cluster_views_with_frozen_state(
     ontology: dict,
     anchor_version: str,
     pattern_recipe: str | None = None,
+    intent_k_mode: str | None = None,
 ) -> tuple[list[dict], dict, dict]:
     captured = {}
 
@@ -585,6 +588,7 @@ def _cluster_views_with_frozen_state(
             seed=42,
             n_declared_patterns=PATTERN_CAP_NDEC_DEFAULT,
             pattern_recipe=pattern_recipe or cluster.PATTERN_TOKEN_RECIPE,
+            intent_k_mode=intent_k_mode or cluster.INTENT_K_MODE,
         )
     finally:
         sys.settrace(None)
