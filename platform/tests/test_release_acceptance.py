@@ -81,6 +81,24 @@ class ReleaseAcceptanceTest(unittest.TestCase):
             ):
                 release_acceptance.stage_release(package, work_dir)
 
+    def test_rejects_non_positive_timeouts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work_dir = Path(directory) / "work"
+
+            with self.assertRaisesRegex(ValueError, "ready_timeout must be positive"):
+                release_acceptance.run_release_acceptance(
+                    Path(directory) / "unused.zip",
+                    work_dir=work_dir,
+                    ready_timeout=0.0,
+                )
+
+            with self.assertRaisesRegex(ValueError, "install_timeout must be positive"):
+                release_acceptance.run_release_acceptance(
+                    Path(directory) / "unused.zip",
+                    work_dir=work_dir,
+                    install_timeout=0.0,
+                )
+
     def test_stage_release_resolves_relative_work_directory(self):
         with tempfile.TemporaryDirectory(dir=".") as directory:
             package = build_test_release(Path(directory))

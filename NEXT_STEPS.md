@@ -162,7 +162,14 @@
 >   清空，`writebackToLangfuse=true` 恢复后经手动 R1
 >   （run-bc80f465034045bf）复验写回路径——accepted 3000/3000、rejected 0。
 
-### 阶段 E：文档易用性 —— 待实施
+### 阶段 E：文档易用性 —— ✅ 已完成（2026-11-30）
+
+> 部署记录 `DEPLOYMENT.md` §3.17。要点：USAGE_GUIDE §5 待补充清单全部落地
+> （页面入口表 + 6 张控制台实测截图、错误码表、Tier 1 红线填写示例、复核
+> 操作规范、告警处置建议；§3.3 补 Langfuse Scores 联动步骤）；
+> `release_acceptance.py` 超时加固——新增 `--ready-timeout`（120s，覆盖
+> 编码器 ~45s 冷启动）与 `--install-timeout`（900s，venv/pip 不再共用 30s
+> 命令超时），就绪轮询单请求超时 1s→5s；测试 4/4。
 
 ## 四、非目标与红线（全程遵守）
 

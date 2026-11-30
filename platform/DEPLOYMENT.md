@@ -584,6 +584,30 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   accepted 3000/3000、rejected 0、30 批。
 - 无代码、无 schema、无依赖变更；本节为运维巡检记录。
 
+### 3.17 阶段 E：文档易用性补全与验收脚本加固（2026-11-30）
+
+- `USAGE_GUIDE.md` §5 待补充清单全部落地：页面入口表 + 6 张生产控制台实测
+  截图（`docs-assets/usage-guide/`，含运行工作台/业务接入/生命周期/Run
+  概览/聚类/告警工作台）；常见错误码表（全部 REST `detail.code` 与处置）；
+  Tier 1 红线 `forbidden_actions` 填写示例与要点；人工复核操作规范
+  （verdict 口径、reviewer 标识、节奏、同步纪律）；告警处置建议
+  （按根因类别、候选异常用法、误报模式化）。§3.3 补 Langfuse Scores 页
+  筛选与 trace 联动三步（Langfuse 控制台侧截图需业务方自行截取，依赖其
+  Console 账号权限）。
+- `platform/scripts/release_acceptance.py` 超时加固（高负载偶发超时根因：
+  就绪等待沿用 30s `--timeout`，而 E6 实测编码器冷启动至健康约 44.5s，
+  内网 `TRAJ_INTENT_ENCODER=bge-m3` 环境下必然偶发超时）：
+  - 新增 `--ready-timeout`（默认 120s）：服务健康就绪等待专用上限，
+    就绪轮询单次请求超时 1s → `min(5s, ready-timeout)`；
+  - 新增 `--install-timeout`（默认 900s）：`--create-venv` 的 venv 创建与
+    pip install 专用上限（原与 30s 命令超时共用，安装必然超时）；
+  - `--timeout` 保持 30s 语义不变（init/smoke 等子命令）；新增参数均有
+    正数校验；`run_release_acceptance` 新增 `ready_timeout` /
+    `install_timeout` 关键字参数，旧调用签名兼容。
+- 测试：`test_release_acceptance.py` 4/4（含端到端起包冒烟与新增参数
+  校验两例）。
+- 无 schema 变更、无新增三方件、无 embedding 模型变更。
+
 ## 4. M6.0 生产交付与验收闭环
 
 ### 4.1 一键初始化、升级与启动

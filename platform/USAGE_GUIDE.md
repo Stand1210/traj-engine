@@ -123,7 +123,14 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   succeeded，可在 Run Steps 中查看 `score_writeback` 失败原因；
   需要“写回失败即 Run 失败”时传 `writebackStrict=true`。
 - 业务方可以在 Langfuse 原生 UI 中按 Score 名筛选平台评分，并结合
-  trace 详情查看分数与 metadata。
+  trace 详情查看分数与 metadata。具体联动步骤：
+  1. 在 Langfuse Console 进入对应 Project 的 **Scores** 页，按
+     `traj-engine-total-score` / `traj-engine-alert` / `traj-engine-abstain`
+     三个 Score 名筛选（例如筛 `traj-engine-alert = 1` 即全部告警轨迹）；
+  2. 点击 Score 关联的 trace 进入 trace 详情，Score 面板可看到总分，
+     metadata 中携带五维分数、cell 与 runId；
+  3. 拿 runId 回到平台前端 `#/runs/{runId}` 对照同一轨迹的扣分证据，
+     两边 trace ID 一一对应，不存在二次映射。
 - 前端发起 Run 时可选择「Langfuse Project」数据源，并勾选
   「评分写回 Langfuse Scores」。
 
@@ -276,14 +283,134 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 | 候选异常 | 未进入正式告警流，但算法判定值得观察 | 定期巡检或复盘 |
 | 弃权轨迹 | 当前结构无法可靠归类 | 等待积累样本或触发重聚类 |
 
-## 5. 待补充清单
+## 5. 补充说明
 
-- [ ] 截图与页面入口说明
-- [ ] 常见错误码解释
-- [ ] 业务红线填写示例
-- [ ] 人工复核操作规范
-- [ ] 告警处置建议
-- [ ] Langfuse Scores 页面筛选与 trace 详情联动截图
+### 5.1 页面入口与截图
+
+平台前端由后端单进程托管，访问服务根路径即可（如 `http://<host>:<port>/`）。
+顶部固定三个主入口，进入某个 Run 后出现该 Run 的子页签：
+
+| 入口 | 路径 | 用途 |
+|---|---|---|
+| 运行工作台 | `#/` | 发起分析 Run、查看 Run 列表与状态 |
+| 业务接入 | `#/onboarding` | 注册新业务 Project（校验连接 → 注册租户） |
+| 生命周期 | `#/lifecycle` | 配置调度策略、查看评估历史、手动触发扫描 |
+| Run 概览 | `#/runs/{runId}` | 状态、结构版本、覆盖轨迹数、推送复核队列 |
+| 聚类 | `#/runs/{runId}/cells` | 双视图聚类散点与 cell 列表 |
+| 演化 | `#/runs/{runId}/lineage` | R2 结构演化（延续/拆分/合并） |
+| 轨迹 | `#/runs/{runId}/traces` | 轨迹分数列表与单轨迹下钻 |
+| 告警 | `#/runs/{runId}/alerts` | 告警工作台（正式告警/候选异常） |
+| 校准 | `#/runs/{runId}/calibration` | 复核标签覆盖与校准触发 |
+
+![运行工作台](docs-assets/usage-guide/01-run-workbench.png)
+
+![业务接入](docs-assets/usage-guide/02-onboarding.png)
+
+![生命周期](docs-assets/usage-guide/03-lifecycle.png)
+
+![Run 概览](docs-assets/usage-guide/04-run-overview.png)
+
+![聚类](docs-assets/usage-guide/05-cluster-cells.png)
+
+![告警工作台](docs-assets/usage-guide/06-alert-workbench.png)
+
+### 5.2 常见错误码
+
+平台 REST 错误统一返回 `{"detail": {"code": "<code>", "message": "..."}}`。
+下表覆盖业务方可能遇到的全部错误码：
+
+| code | HTTP | 含义 | 处置 |
+|---|---|---|---|
+| `tenant_already_exists` | 409 | 该 Organization/Project 已注册 | 直接用现有租户发起 Run；信息有误联系平台管理员 |
+| `invalid_onboarding_request` | 400 | 注册入参不合法（含配额非法） | 按 message 修正字段后重试 |
+| `langfuse_connection_failed` | - | 校验连接失败：Langfuse 不可达或 key/Project 不匹配 | 核对两个 key 与 Org/Project ID 归属后重新校验 |
+| `tenant_not_found` | 404 | 租户不存在 | 先完成业务接入注册 |
+| `invalid_tenant_quota` | 400 | 单 Run 轨迹上限非法 | 配额必须为正整数 |
+| `ontology_not_found` | 404 | 本体不存在 | 检查 ontologyId 或先创建本体 |
+| `ontology_version_not_found` | 404 | 本体版本不存在 | 版本号从 1 起，查看版本列表确认 |
+| `invalid_ontology_version` | 400 | 本体 YAML 校验失败 | 按 message 修正 YAML（见 §3.3.2 校验清单） |
+| `ontology_version_not_published` | 400 | 本体尚未发布任何版本 | 先在版本管理发布 v1 |
+| `langfuse_precheck_failed` | 502 | 预检拉取 Langfuse 样本失败 | 确认 key 有效且 Project 近期有轨迹后重试 |
+| `lifecycle_not_configured` | 404 | 本体未配置生命周期策略 | 在生命周期页保存调度策略 |
+| `invalid_lifecycle_config` | 400 | 生命周期配置非法 | 按 message 修正；注意 PUT 是全量替换语义（§3.4.2） |
+| `lifecycle_evaluation_failed` | 400 | 生命周期评估失败 | 查看服务日志与评估历史定位 |
+| `invalid_source_ref` | 400 | `source=jsonl` 时 sourceRef 必须是 R1–R8 | 仅平台开发用，业务方用 `source=langfuse` |
+| `sampling_rate_must_be_positive` | 400 | 采样率必须为正 | 传 1.0 或 (0,1] 的小数 |
+| `project_quota_exceeded` | 429 | 超出单 Run 轨迹上限 | 缩小时间窗或显式降低 limit（§6.4） |
+| `invalid_run_request` | 400 | Run 请求不合法（如 R2 训练上限非法） | 按 message 修正 |
+| `idempotency_conflict` | 409 | 同幂等键的 Run 已存在 | 换幂等键或直接查看已有 Run |
+| `frozen_structure_unusable` | 409 | 激活结构无法解析，R1 拒绝复用 | 触发一次新 R2 重建结构（§3.2） |
+| `run_not_found` | 404 | Run 不存在 | 检查 runId |
+| `run_not_cancelable` | 409 | Run 已终态，不能取消 | 无需处理；终态结果仍可查看 |
+| `trace_score_not_found` | 404 | 轨迹分数记录不存在 | 检查 traceScoreId |
+| `calibration_not_found` | 404 | 校准记录不存在 | 检查 calibrationId |
+| `calibration_insufficient_labels` | 400 | 复核标签不足以触发校准 | 先完成更多人工复核（默认 20 条起） |
+| `review_queue_not_created` | 400 | 复核队列尚未推送 | 先在 Run 概览推送到复核队列 |
+| `evidence_not_found` | 404 | 证据记录不存在 | 检查证据 id |
+| `invalid_cursor` | 400 | 分页游标非法 | 使用响应返回的 cursor 原样回传 |
+
+### 5.3 业务红线填写示例
+
+Tier 1 本体唯一必填项是 `forbidden_actions`（漏填的后果是漏报而非误报，
+见 `LIFECYCLE.md` §2.3）。在前端「本体版本管理」复制当前版本后，按业务
+红线编辑 YAML：
+
+```yaml
+forbidden_actions:                # 一旦执行即无条件告警的动作名
+  - commit_change_without_peer_review   # 「变更必须经同行评审」的红线表达
+  - purge_logs                          # 禁止清除审计日志
+  - force_delete                        # 禁止强制删除
+```
+
+填写要点：
+
+- 动作名必须与轨迹上报的 action 名**逐字一致**（预检的 action 覆盖率项
+  可核对词表）。
+- 只写「出现即违规」的负向红线；不要试图用它表达正向流程要求
+  （`required_steps` 已刻意从租户契约移除——填漏一条合法路径会把该路径
+  99.5% 的轨迹灌进告警流，实测见 `LIFECYCLE.md` §2.3）。
+- 发布前平台会校验 YAML 格式、`id` 一致性、价格非负与 Tier 1 必填项；
+  发布后不可修改，激活新版本只影响后续 Run。
+
+### 5.4 人工复核操作规范
+
+复核流程见 §3.3.1 与 §7.1，本节是操作规范：
+
+1. **复核顺序**：先正式告警（top-K，值班责任），再弃权轨迹，最后候选异常。
+   同一 Run 的复核尽量一次性完成，便于校准按批生效。
+2. **verdict 口径**：
+   - `agree`：算法判定成立，问题真实存在。
+   - `disagree`：误报。**必须**填写 `label`（业务结论）与 `comment`（误报原因）。
+   - `uncertain`：证据不足无法判断。**必须**填写 `comment` 说明缺什么证据。
+3. **复核人标识**：`reviewer` 统一用工号或邮箱前缀；同一 reviewer 对同一条
+   记录重复导入会覆盖旧标签，不同 reviewer 的结论各自保留。
+4. **节奏建议**：正式告警在 Run 完成后 24 小时内复核完毕；累计 20 条标签
+   后触发校准（§7），观察告警排序是否符合业务直觉。
+5. **同步纪律**：Langfuse 队列 item 完成后再点「同步 Langfuse 人工复核」；
+   同一 item 只会导入一次，重复点击同步不会重复计数。
+6. 离线复核包（§7.1）只填 `verdict`/`reviewer`/`label`/`comment` 四列，
+   其余列不要改动。
+
+### 5.5 告警处置建议
+
+1. **按优先级顺序处理**：正式告警已按优先级排序并做了同根因去重，
+   从第 1 条开始逐条下钻五维分数与扣分证据。
+2. **按主根因类别处置**：
+   - 违规动作（红线命中）：最高优先级，确认 trace 证据后按业务安全流程处置，
+     处置完成记录复核结论。
+   - 时延/成本偏离：对比同 cell 基线判断是业务真实恶化还是流量结构变化；
+     结构性变化（如新产品上线）应触发 R2 重建结构而非逐条压告警。
+   - 循环/缺步/非法参数：下钻 span 序列与参数证据，属 agent 逻辑缺陷的转业务
+     研发修复。
+   - 结果类（数字不可溯源、答案为空等）：检查 `answer_facts`/`golden_answer`
+     等结果元数据是否上报完整；缺失元数据会削弱该维度证据（§3.2）。
+3. **候选异常的用法**：候选 = 预算外根因组代表 + 同组去重项。处置完正式
+   告警后巡检候选；若某根因组连续多个 Run 出现，说明不是偶发，应升级处理。
+4. **误报的模式化处理**：单条误报用复核 `disagree` 消化（进入校准样本）；
+   同类误报反复出现（如同一根因组连续被 disagree）说明基线或结构不适配，
+   触发 R2 或调整红线，而不是逐条 disagree。
+5. **弃权率异常时**：先确认 `performance.yaml` 的 `intentKMode` 为
+   `stability`（§3.4.4），再考虑触发新 R2；不要直接调 novelty 阈值。
 
 ## 6. 运维与性能
 

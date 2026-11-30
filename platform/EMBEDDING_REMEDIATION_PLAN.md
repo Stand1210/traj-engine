@@ -375,6 +375,18 @@ kind::action::tool} × saliency {off, on} + 现方案基线，结果 `platform/t
   同窗 1000 trace）复验 Langfuse score 写回：`score_writeback` succeeded，
   accepted 3000/3000、rejected 0、30 批。
 
+### 阶段 E 记录（2026-11-30，文档易用性补全与验收脚本加固）
+
+> 部署记录 `DEPLOYMENT.md` §3.17。
+
+- USAGE_GUIDE §5 待补充清单全部落地：页面入口表 + 6 张控制台实测截图
+  （`docs-assets/usage-guide/`）、常见错误码表（全部 REST `detail.code`）、
+  Tier 1 红线填写示例、人工复核操作规范、告警处置建议；§3.3 补 Langfuse
+  Scores 页筛选与 trace 联动三步。
+- `release_acceptance.py` 高负载偶发超时加固：新增 `--ready-timeout`
+  （默认 120s，覆盖编码器冷启动 ~45s）与 `--install-timeout`（默认 900s），
+  就绪轮询单请求超时 1s→5s；旧调用签名兼容，测试 4/4。
+
 ### 阶段 E5：真实数据验证与对比
 
 交付：

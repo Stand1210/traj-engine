@@ -112,6 +112,8 @@ def run_release_acceptance(
     host: str = "127.0.0.1",
     port: int = 18080,
     timeout: float = 30.0,
+    ready_timeout: float = 120.0,
+    install_timeout: float = 900.0,
     python: str = sys.executable,
     create_venv: bool = False,
 ) -> dict:
@@ -119,6 +121,10 @@ def run_release_acceptance(
         raise ValueError(f"unsupported profile: {profile}")
     if timeout <= 0:
         raise ValueError("timeout must be positive")
+    if ready_timeout <= 0:
+        raise ValueError("ready_timeout must be positive")
+    if install_timeout <= 0:
+        raise ValueError("install_timeout must be positive")
     if not 1024 <= port <= 65535:
         raise ValueError("port must be between 1024 and 65535")
 
@@ -130,7 +136,7 @@ def run_release_acceptance(
         created = _run_command(
             [python_executable, "-m", "venv", str(venv_dir)],
             staged,
-            timeout,
+            install_timeout,
         )
         if created.returncode != 0:
             raise ReleaseAcceptanceError(f"venv creation failed: {created.stderr}")
@@ -140,7 +146,7 @@ def run_release_acceptance(
         installed = _run_command(
             [python_executable, "-m", "pip", "install", "-r", "requirements.txt"],
             staged,
-            timeout,
+            install_timeout,
         )
         if installed.returncode != 0:
             raise ReleaseAcceptanceError(f"dependency installation failed: {installed.stderr}")
@@ -183,7 +189,7 @@ def run_release_acceptance(
 
     base_url = f"http://{host}:{port}"
     try:
-        deadline = time.monotonic() + timeout
+        deadline = time.monotonic() + ready_timeout
         last_error: Exception | None = None
         while time.monotonic() < deadline:
             if service.poll() is not None:
@@ -196,7 +202,7 @@ def run_release_acceptance(
                 health = _request_json(
                     base_url,
                     "/api/v1/health",
-                    1.0,
+                    min(5.0, ready_timeout),
                     urllib.request.urlopen,
                 )
                 if health.get("status") == "ok":
@@ -251,6 +257,18 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=18080)
     parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument(
+        "--ready-timeout",
+        type=float,
+        default=120.0,
+        help="service health readiness wait in seconds (encoder cold start can take ~45s)",
+    )
+    parser.add_argument(
+        "--install-timeout",
+        type=float,
+        default=900.0,
+        help="venv creation and pip install timeout in seconds (--create-venv)",
+    )
     parser.add_argument("--python", default=sys.executable)
     parser.add_argument("--create-venv", action="store_true")
     arguments = parser.parse_args()
@@ -261,6 +279,8 @@ def main() -> None:
         host=arguments.host,
         port=arguments.port,
         timeout=arguments.timeout,
+        ready_timeout=arguments.ready_timeout,
+        install_timeout=arguments.install_timeout,
         python=arguments.python,
         create_venv=arguments.create_venv,
     )
