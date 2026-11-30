@@ -131,7 +131,7 @@
       弃权率 53%→1.4%、纯度 1.0000；离线双模式 A/B（同 2000 trace）top-5 告警
       两边均 5/5 TP，告警质量不回退
 
-### 阶段 B：摄取确定性去重 —— 🔄 实施完成，真实数据终验中（2026-11-30）
+### 阶段 B：摄取确定性去重 —— ✅ 已完成（2026-11-30）
 
 > Cloud 重复观测实测：160 个重复 id 全部仅 `startTime`/`endTime` 不同（其余字节
 > 相同）。决策归档 `DESIGN.md` §7.12；部署记录 `DEPLOYMENT.md` §3.15。
@@ -140,9 +140,27 @@
 > 无关；`traversal` 新增 `duplicate_observation_ids`/`conflict_trace_ids`。
 - [x] 去重实现 + 页序无关确定性
 - [x] 单元测试 13/13（含冲突判 incomplete、冲突丢整条轨迹）；平台全套 164/164
-- [ ] 真实 Cloud 同窗两轮拉取字节一致终验（进行中，API 分页较慢）
+- [x] 真实 Cloud 同窗（11-12 06:00–08:30）两轮全量拉取各 522 页字节一致
+      （4984 轨迹、18 重复观测 id、16 条冲突轨迹=重灌合成种子，均显式计数），
+      日志 `platform/var/b1_dedup_verify.log`
 
-### 阶段 C：演示环境数据复活与调度巡检 —— 待实施
+### 阶段 C：演示环境数据复活与调度巡检 —— ✅ 已完成（2026-11-30）
+
+> 部署记录 `DEPLOYMENT.md` §3.16。要点：
+> - **数据复活**：`langfuse_benchmark_import.py --regime R1 --count 1000
+>   --id-offset 1024 --spread-seconds 21600` 导入 1000 条（id 0x400 起，
+>   此前 0/256/512/768 已用），时间戳散布当天 00:41–06:42 UTC，1000/1000
+>   回读一致（`platform/var/c1_import.log`）。
+> - **调度器根因**：调度线程仅在 `--scheduler` / `TRAJ_SCHEDULER=1` 时启动
+>   （`service.py` 启动段）；不带旗标启动的服务运行正常但调度完全停摆，
+>   无任何报错，唯一信号是 `scheduler/status` 的 `threadAlive=false` 与扫描
+>   时间停滞。带旗标重启后恢复。
+> - **巡检实测**：护栏按设计触发（alert 率 5.2% ≥ 0.05 → 自动 R2）；看门狗
+>   批量终结积压 Run 全部带 error 记录，无静默失败；发现三个设计内行为并
+>   记录（0.05h 间隔引发建 Run 风暴、看门狗只改库状态不摘内存队列致被判
+>   failed 的 Run 仍会执行、幂等槽占用），均未改语义；积压经 cancel+重启
+>   清空，`writebackToLangfuse=true` 恢复后经手动 R1
+>   （run-bc80f465034045bf）复验写回路径——accepted 3000/3000、rejected 0。
 
 ### 阶段 E：文档易用性 —— 待实施
 

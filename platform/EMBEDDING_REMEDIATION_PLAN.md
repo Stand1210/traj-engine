@@ -334,6 +334,47 @@ kind::action::tool} × saliency {off, on} + 现方案基线，结果 `platform/t
   A/B（同 2000 trace 同处理）：bag-median k=4 弃权 36.0% vs stability k=2
   弃权 1.4%，top-5 告警两边均 5/5 TP，告警质量不回退。
 
+### 阶段 B 实施记录（2026-11-30，Langfuse 摄取确定性去重）
+
+> 背景：Cloud v2 observations 接口重复返回同一观测 id（实测 160 个，仅
+> `startTime`/`endTime` 不同），摄取结果随分页顺序不确定。决策归档
+> `DESIGN.md` §7.12；部署记录 `DEPLOYMENT.md` §3.15。
+
+- `platform/app/langfuse_source.py` 按观测 id 分组去重：非时间字段冲突
+  （canonical JSON 排除 startTime/endTime）→ 整条轨迹判 incomplete 并显式
+  计数；否则按 `(startTime, endTime, canonical-json)` 升序取首条，与分页
+  顺序无关。`traversal` 新增 `duplicate_observation_ids` /
+  `conflict_trace_ids`。
+- 验证：`platform/tests/test_langfuse_source.py` 13/13（页序无关、冲突判
+  incomplete、冲突丢整条轨迹）；平台全套 164/164。`code_hash` 不覆盖
+  `platform/app/`，bench 无需再发布。
+- **真实数据终验**：同窗（11-12 06:00–08:30）两轮全量拉取各 522 页字节
+  一致（4984 轨迹；18 个重复观测 id、16 条冲突轨迹=重灌合成种子，均显式
+  计数），日志 `platform/var/b1_dedup_verify.log`。
+
+### 阶段 C 巡检记录（2026-11-30，演示环境数据复活与调度巡检）
+
+> 运维记录全文见 `DEPLOYMENT.md` §3.16；USAGE_GUIDE §3.4.2 增巡检要点。
+
+- **数据复活**：R1 合成批次 `--id-offset 1024`（id 0x400 起）1000 条导入
+  Cloud，时间戳散布 00:41–06:42 UTC，1000/1000 回读一致
+  （`platform/var/c1_import.log`）。
+- **调度器根因**：调度线程仅在 `--scheduler` / `TRAJ_SCHEDULER=1` 启动；
+  不带旗标重启后调度停摆且零报错，唯 `threadAlive=false` 可察。带旗标
+  重启恢复。
+- **护栏行为确认**：alert 率 5.2% ≥ 0.05 触发自动 R2（设计内）；看门狗
+  批量终结积压 Run 均带 error，无静默失败。
+- **三个设计内行为发现（未改语义）**：① `intervalHours=0.05` 时评估桶
+  3 分钟翻转导致建 Run 风暴 + 串行执行积压 + 看门狗 901s 批量 failed；
+  ② 看门狗只改库状态、不从内存执行队列摘除任务，被判 failed 的 queued
+  Run 仍会被执行器捞起跑完（处置：cancel 终结 DB 状态后重启服务清队列）；
+  ③ 被取消/失败 Run 占用 `(bucket, updated_at, run_type)` 幂等槽，桶内
+  护栏不再重复建 Run（需手动 `POST /runs`）。
+- **写回复验（实测通过）**：`writebackToLangfuse` 恢复 true 后（此前被部分
+  PUT 冲掉，教训记入 USAGE_GUIDE），经手动 R1（run-bc80f465034045bf，24h
+  同窗 1000 trace）复验 Langfuse score 写回：`score_writeback` succeeded，
+  accepted 3000/3000、rejected 0、30 批。
+
 ### 阶段 E5：真实数据验证与对比
 
 交付：

@@ -531,6 +531,59 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   incomplete、冲突丢整条轨迹三例）；真实 Cloud 同窗两轮拉取字节一致
   （见 `platform/var/b1_dedup_verify.log`）。
 
+### 3.16 阶段 C：演示环境数据复活与调度巡检（2026-11-30）
+
+- **数据复活**：`platform/scripts/langfuse_benchmark_import.py --regime R1
+  --count 1000 --id-offset 1024 --spread-seconds 21600` 向 Cloud 导入 1000 条
+  R1 合成轨迹（id 自 0x400 起，避免与历史批次 0/256/512/768 冲突），
+  时间戳散布当天 00:41–06:42 UTC；导入后 1000/1000 回读一致
+  （`platform/var/c1_import.log`）。
+- **调度器根因与恢复**：调度线程仅在 `--scheduler` 或 `TRAJ_SCHEDULER=1`
+  时启动。此前多次重启（含维护窗口）均未带旗标，服务本身正常但调度完全
+  停摆——**不产生任何报错**，唯一可观测信号是
+  `GET /api/v1/scheduler/status` 的 `threadAlive=false` 与
+  `scheduler_scans` 最新时间停滞。带 `--scheduler` 重启后恢复，巡检确认
+  `threadAlive=true`、扫描按 60s 间隔推进、watchdog 失败数为 0（积压
+  清理前）。该检查项已写入 `USAGE_GUIDE.md` §3.4.2 巡检要点。
+- **巡检观测序列（均符合设计）**：
+  1. 恢复后首轮评估 `created_r2`（alert_rate_threshold，
+     run-fb7de9fd15374288）→ 新结构 v17 自动激活、v16 退役；
+  2. 正常 `skipped/not_due` 交替；
+  3. 临时 `intervalHours=0.05` 触发 `created_r1`（interval_due，
+     run-c5fc8dff28394aa8，succeeded，52 命中/5 发出）；
+  4. 2026-11-30T07:57:16Z 全量 PUT 恢复生命周期配置
+     （`intervalHours=12`、`r2AlertRateThreshold=0.05`、
+     `writebackToLangfuse=true`、`r2TrainingLimit=0`，GET 回读核对一致）；
+  5. 07:57:55 扫描按护栏 `created_r2`（alert 率 5.2% ≥ 0.05，
+     run-3f24ff4791cc4b86）。
+- **发现 1（0.05h 间隔引发建 Run 风暴，处置完毕）**：`intervalHours=0.05`
+  期间评估桶每 3 分钟翻转（`evaluationBucket = floor(now/interval)`），
+  幂等键随之变化 → 每 3 分钟新建一个 R1；Langfuse 拉取实测 ~11.5 min/Run
+  且执行器串行 → 队列积压 → 看门狗 901s 超时批量判 failed（4 例，均带
+  error 与 watchdog 步骤，**非静默失败**）。处置：取消/看门狗终结全部
+  积压 Run，`intervalHours` 恢复 12h 后停止。教训：**演示环境临时调小
+  间隔必须同步评估执行耗时与看门狗超时**。
+- **发现 2（看门狗判 failed 的 Run 仍留在内存执行队列，观察记录不改语义）**：
+  看门狗只改数据库状态，不会把任务从进程内 `ThreadPoolExecutor` 队列摘除：
+  run-dd371308 / run-cba76a53 均被看门狗判 failed 后仍被调度执行（后者
+  08:15 实际开跑）；run-eb41732177fc419b 因此排在 ~1 小时的积压之后。
+  处置：重启服务清空内存队列（DB 侧先把 running/queued 的 Run 经 cancel
+  终结，避免孤儿状态）；重启后调度线程需继续带 `--scheduler` 启动。
+  另实测 cancel 与看门狗时序：run-510f6297 被看门狗先判 failed（随后
+  cancel 409 拒绝），run-3f24ff4791cc4b86 在 901s 超时前被成功取消——
+  两者独立、无覆盖交叉。
+- **发现 3（幂等槽占用，设计内）**：同一 `(evaluationBucket, updated_at,
+  run_type)` 幂等槽内，被取消/失败的 Run 仍占用该槽——本例中 07:57 创建
+  的 R2 被取消后，同桶内 alert 护栏不再创建新 R2（08:16:58 扫描返回幂等
+  命中）。如需在桶内重跑，走 `POST /api/v1/runs` 手动触发（新幂等键）。
+- **Score 写回复验（实测通过）**：07:57 前各自动 Run 的 `writebackToLangfuse`
+  曾被部分 PUT 冲为 false（PUT 全量替换语义，警告已写入 USAGE_GUIDE
+  §3.4.2）；恢复 true 后经手动 R1（run-bc80f465034045bf，
+  `writebackToLangfuse=true`，24h 同窗，1000 trace，52 命中/5 发出）
+  验证写回路径生效——`score_writeback` 步骤 succeeded，
+  accepted 3000/3000、rejected 0、30 批。
+- 无代码、无 schema、无依赖变更；本节为运维巡检记录。
+
 ## 4. M6.0 生产交付与验收闭环
 
 ### 4.1 一键初始化、升级与启动

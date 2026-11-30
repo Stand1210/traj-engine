@@ -214,6 +214,12 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   - 最近一次扫描状态、看门狗处理数、评估数和创建 Run 数。
 - 「调度扫描全部本体」按钮执行与后台调度器相同的一轮扫描；若另一实例
   正在执行，会返回 `lock_held` 并跳过。
+- 巡检要点（阶段 C 实测）：启动后必须确认 `GET /api/v1/scheduler/status`
+  的 `threadAlive=true`——服务不带 `--scheduler` 启动时调度线程完全不存在，
+  唯一的信号是扫描时间停滞，不会在 Run 侧产生任何报错。生命周期配置 PUT
+  是全量替换语义，部分字段更新会把未提交字段重置为默认值（实测曾把
+  `writebackToLangfuse`/`r2AlertRateThreshold` 冲掉），改动前应先 GET 全量、
+  改后回读核对。
 
 ### 3.4.3 自动 R2 novelty 样本护栏
 
