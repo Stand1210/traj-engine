@@ -1,6 +1,6 @@
 # 基准跑分报告 R6 - cold start
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `6df7cb38491a91dd`｜代码 `56f9dfa3f147cc34`｜n=600（可归簇 595，覆盖率 0.992）｜冷启动 True｜墙钟 132.1s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `6df7cb38491a91dd`｜代码 `56f9dfa3f147cc34`｜n=600（可归簇 595，覆盖率 0.992）｜冷启动 True｜墙钟 176.8s
 - 生成器真值：真实格子数 6｜异常率 0.1017｜异常类型 {"error": 3, "hallucinated_number": 5, "illegal_step": 7, "latency_spike": 13, "loop": 6, "missing_step": 4, "token_bloat": 8, "truncation": 8, "unfinished": 7}
 - 端到端时延分布 p50/p90/p99 = 2.01 / 60.73 / 130.18
 
@@ -96,5 +96,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 0.8, "cluster": 130.84, "baseline": 0.09, "detect": 0.18, "score": 0.03}
+- 计时 {"ingest_features": 0.9, "cluster": 175.03, "baseline": 0.2, "detect": 0.35, "score": 0.04}
 

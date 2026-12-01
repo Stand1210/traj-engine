@@ -1,6 +1,6 @@
 # 基准跑分报告 R7 - mid-stream drift x1.6
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `1bd79369786bde6f`｜代码 `56f9dfa3f147cc34`｜n=4000（可归簇 3964，覆盖率 0.991）｜冷启动 False｜墙钟 128.0s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `1bd79369786bde6f`｜代码 `56f9dfa3f147cc34`｜n=4000（可归簇 3964，覆盖率 0.991）｜冷启动 False｜墙钟 155.8s
 - 生成器真值：真实格子数 6｜异常率 0.0777｜异常类型 {"error": 25, "hallucinated_number": 39, "illegal_step": 14, "latency_spike": 50, "loop": 41, "missing_step": 28, "token_bloat": 58, "truncation": 36, "unfinished": 20}
 - 端到端时延分布 p50/p90/p99 = 2.55 / 77.04 / 194.25
 
@@ -112,5 +112,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 4.84, "cluster": 119.53, "baseline": 0.4, "detect": 1.39, "score": 0.15}
+- 计时 {"ingest_features": 7.14, "cluster": 142.58, "baseline": 0.63, "detect": 2.31, "score": 0.24}
 

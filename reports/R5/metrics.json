@@ -629,12 +629,12 @@
   },
   "spec_hash": "10ff75f849deddbe",
   "timings": {
-    "baseline": 0.2771315574645996,
-    "cluster": 127.04189205169678,
-    "detect": 0.7528655529022217,
-    "ingest_features": 6.267945289611816,
-    "score": 0.09362149238586426
+    "baseline": 0.5214762687683105,
+    "cluster": 153.65044403076172,
+    "detect": 1.626842737197876,
+    "ingest_features": 3.723928451538086,
+    "score": 0.2314441204071045
   },
   "title": "heavily corrupted telemetry",
-  "wall_s": 136.7735812664032
+  "wall_s": 162.08821439743042
 }
