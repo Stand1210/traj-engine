@@ -1,6 +1,6 @@
 # 基准跑分报告 R3 - heavy overlap + intent ambiguity
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `2d9e23adcdd4eb4e`｜代码 `56f9dfa3f147cc34`｜n=3000（可归簇 2134，覆盖率 0.711）｜冷启动 False｜墙钟 199.0s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `2d9e23adcdd4eb4e`｜代码 `56f9dfa3f147cc34`｜n=3000（可归簇 2134，覆盖率 0.711）｜冷启动 False｜墙钟 161.2s
 - 生成器真值：真实格子数 6｜异常率 0.0900｜异常类型 {"error": 23, "hallucinated_number": 29, "illegal_step": 15, "latency_spike": 48, "loop": 14, "missing_step": 28, "token_bloat": 31, "truncation": 33, "unfinished": 49}
 - 端到端时延分布 p50/p90/p99 = 6.84 / 25.23 / 65.06
 
@@ -112,5 +112,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 3.48, "cluster": 192.01, "baseline": 0.31, "detect": 1.3, "score": 0.14}
+- 计时 {"ingest_features": 4.95, "cluster": 152.56, "baseline": 0.31, "detect": 1.89, "score": 0.12}
 

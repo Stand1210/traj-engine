@@ -637,12 +637,12 @@
   },
   "spec_hash": "2d9e23adcdd4eb4e",
   "timings": {
-    "baseline": 0.30895113945007324,
-    "cluster": 192.013436794281,
-    "detect": 1.3047778606414795,
-    "ingest_features": 3.4785122871398926,
-    "score": 0.13996362686157227
+    "baseline": 0.30879950523376465,
+    "cluster": 152.55513978004456,
+    "detect": 1.8920550346374512,
+    "ingest_features": 4.95079779624939,
+    "score": 0.12494754791259766
   },
   "title": "heavy overlap + intent ambiguity",
-  "wall_s": 198.96531867980957
+  "wall_s": 161.22032403945923
 }
