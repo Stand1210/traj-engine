@@ -1744,6 +1744,7 @@ def page(data: list[dict], limit: int, offset: int, total: int) -> dict:
         "page": {
             "nextCursor": encode_cursor(next_offset) if next_offset < total else None,
             "limit": limit,
+            "total": total,
         },
     }
 

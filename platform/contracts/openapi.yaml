@@ -1036,6 +1036,7 @@ components:
           properties:
             nextCursor: {type: string, nullable: true}
             limit: {type: integer}
+            total: {type: integer}
     Health:
       type: object
       required: [status]

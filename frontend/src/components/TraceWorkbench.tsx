@@ -18,21 +18,56 @@ export default function TraceWorkbench({ runId, initialMode, initialCellId, onSe
   const [mode, setMode] = useState(initialMode);
   const [cellId] = useState(initialCellId);
   const [rows, setRows] = useState<TraceScore[]>([]);
+  const [total, setTotal] = useState(0);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [cellKey, setCellKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const filters = [
+    mode === "alerts" ? "&alertOnly=true" : "",
+    mode === "abstain" ? "&abstainOnly=true" : "",
+    cellId ? `&cellId=${encodeURIComponent(cellId)}` : ""
+  ].join("");
+
   useEffect(() => {
+    let active = true;
     setError(null);
-    const filters = [
-      mode === "alerts" ? "&alertOnly=true" : "",
-      mode === "abstain" ? "&abstainOnly=true" : "",
-      cellId ? `&cellId=${encodeURIComponent(cellId)}` : ""
-    ].join("");
-    const promise = api.traces(runId, filters);
-    void promise
-      .then(result => setRows(result.data))
-      .catch(error => setError(String(error)));
+    setLoading(true);
+    setRows([]);
+    setNextCursor(null);
+    void api.traces(runId, filters)
+      .then(result => {
+        if (!active) return;
+        setRows(result.data);
+        setTotal(result.page.total);
+        setNextCursor(result.page.nextCursor);
+      })
+      .catch(loadError => {
+        if (active) setError(String(loadError));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [runId, mode, cellId]);
+
+  function loadMore() {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    void api.traces(runId, filters, nextCursor)
+      .then(result => {
+        setRows(current => [...current, ...result.data]);
+        setTotal(result.page.total);
+        setNextCursor(result.page.nextCursor);
+      })
+      .catch(loadError => setError(String(loadError)))
+      .finally(() => setLoadingMore(false));
+  }
 
   useEffect(() => {
     if (!cellId) {
@@ -53,6 +88,9 @@ export default function TraceWorkbench({ runId, initialMode, initialCellId, onSe
         <button className={mode === "abstain" ? "active" : ""} onClick={() => setMode("abstain")}>弃权</button>
       </div>
       {error && <div className="error-banner">{error}</div>}
+      <p className="scheduler-note">
+        {loading ? "正在加载轨迹…" : `共 ${total} 条，已加载 ${rows.length} 条（按总分升序）`}
+      </p>
       <table>
         <thead>
           <tr><th>Trace</th><th>总分</th><th>结果</th><th>过程</th><th>时延</th><th>成本</th><th>鲁棒</th><th>标签</th><th /></tr>
@@ -79,6 +117,11 @@ export default function TraceWorkbench({ runId, initialMode, initialCellId, onSe
           ))}
         </tbody>
       </table>
+      {nextCursor && (
+        <button onClick={loadMore} disabled={loadingMore}>
+          {loadingMore ? "加载中…" : `加载更多（剩余 ${total - rows.length} 条）`}
+        </button>
+      )}
       <p className="scheduler-note">
         总分为 0~100；结果、过程、时延、成本、鲁棒性分值为 0~1。
         标签显示告警去重后的最终状态，未进入告警候选池的轨迹显示为正常或弃权。

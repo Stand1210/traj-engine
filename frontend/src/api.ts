@@ -1,6 +1,6 @@
 export interface Page<T> {
   data: T[];
-  page: { nextCursor: string | null; limit: number };
+  page: { nextCursor: string | null; limit: number; total: number };
 }
 
 export interface ProfileInfo {
@@ -443,8 +443,10 @@ export const api = {
   runSteps: (id: string) => request<RunStep[]>(`/api/v1/runs/${id}/steps`),
   cells: (id: string) => request<Cell[]>(`/api/v1/runs/${id}/cells`),
   lineage: (id: string) => request<LineageEdge[]>(`/api/v1/runs/${id}/lineage`),
-  traces: (id: string, query = "") =>
-    request<Page<TraceScore>>(`/api/v1/runs/${id}/traces?limit=100${query}`),
+  traces: (id: string, query = "", cursor: string | null = null) =>
+    request<Page<TraceScore>>(
+      `/api/v1/runs/${id}/traces?limit=100${query}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`
+    ),
   trace: (runId: string, traceId: string) =>
     request<TraceScoreDetail>(`/api/v1/runs/${runId}/traces/${traceId}`),
   alerts: (id: string) => request<AlertTraceScore[]>(`/api/v1/runs/${id}/alerts?limit=100`),

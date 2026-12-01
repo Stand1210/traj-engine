@@ -188,6 +188,8 @@ class DeploymentTest(unittest.TestCase):
                 ["trace-deduped", "trace-alerted"],
                 [row["traceId"] for row in alert_only["data"]],
             )
+            self.assertEqual(3, result["page"]["total"])
+            self.assertEqual(2, alert_only["page"]["total"])
             self.assertEqual({"loop_runaway": 0.35}, detail["gates"])
             self.assertEqual(65.0, detail["gateDeduction"])
             self.assertEqual(3, run_detail["traceCount"])

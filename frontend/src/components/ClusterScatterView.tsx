@@ -46,10 +46,21 @@ export default function ClusterScatterView({ runId, onSelect }: Props) {
   useEffect(() => {
     let active = true;
     let dispose: () => void = () => undefined;
-    void Promise.all([api.cells(runId), api.traces(runId)])
-      .then(([cellResult, traceResult]) => {
+    async function loadAllTraces(): Promise<TraceScore[]> {
+      const all: TraceScore[] = [];
+      let cursor: string | null = null;
+      do {
+        const page = await api.traces(runId, "", cursor);
+        all.push(...page.data);
+        cursor = page.page.nextCursor;
+        if (!active) return all;
+      } while (cursor !== null);
+      return all;
+    }
+    void Promise.all([api.cells(runId), loadAllTraces()])
+      .then(([cellResult, traceRows]) => {
         if (!active) return;
-        dispose = renderChart(cellResult, traceResult.data);
+        dispose = renderChart(cellResult, traceRows);
       })
       .catch(loadError => {
         if (active) setError(String(loadError));

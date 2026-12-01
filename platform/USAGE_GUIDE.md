@@ -298,7 +298,7 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 | Run 概览 | `#/runs/{runId}` | 状态、结构版本、覆盖轨迹数、推送复核队列 |
 | 聚类 | `#/runs/{runId}/cells` | 双视图聚类散点与 cell 列表 |
 | 演化 | `#/runs/{runId}/lineage` | R2 结构演化（延续/拆分/合并） |
-| 轨迹 | `#/runs/{runId}/traces` | 轨迹分数列表与单轨迹下钻 |
+| 轨迹 | `#/runs/{runId}/traces` | 轨迹分数列表（每页 100 条，页脚「加载更多」翻页，标题行显示总数与已加载数）与单轨迹下钻 |
 | 告警 | `#/runs/{runId}/alerts` | 告警工作台（正式告警/候选异常） |
 | 校准 | `#/runs/{runId}/calibration` | 复核标签覆盖与校准触发 |
 
