@@ -39,6 +39,22 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual(300, manual_limit)
         self.assertEqual("manual", manual_plan["strategy"])
 
+    def test_r2_training_plan_bge_m3_calibration_keeps_440_full(self):
+        # Regression for the 2026-12-02 recalibration: with the bge-m3 cost model,
+        # a 440-trace window must stay auto_full (pre-bge-m3 parameters estimated
+        # 3882s > 3600s budget and down-sampled training to 221 of 440 traces).
+        performance = load_performance_config()
+
+        limit, plan = resolve_r2_training_plan(440, 0, performance)
+
+        self.assertEqual("auto_full", plan["strategy"])
+        self.assertEqual(440, limit)
+        self.assertLessEqual(plan["estimatedFullSeconds"], plan["budgetSeconds"])
+        over_limit, over_plan = resolve_r2_training_plan(1000, 0, performance)
+        self.assertEqual("auto_budget", over_plan["strategy"])
+        self.assertLess(over_limit, 1000)
+        self.assertGreater(over_limit, 2)
+
     def test_lifecycle_decisions_and_thresholds(self):
         with tempfile.TemporaryDirectory() as directory:
             connection = store.connect(Path(directory) / "test.db", initialize=True)

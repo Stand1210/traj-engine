@@ -325,8 +325,14 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 - 配置文件：`platform/config/performance.yaml`。
   - `r2TrainingLimit: 0`：0 表示自动策略，正整数表示手动训练上限。
   - `r2AutoBudgetSeconds: 3600`：自动策略的 R2 耗时预算。
-  - `r2FullCostPerTraceSeconds: 0.022` / `r2TrainingQuadraticCostSeconds: 0.020`：
-    基于既有压测拟合的耗时估算系数。
+  - `r2FullCostPerTraceSeconds: 1.2` / `r2TrainingQuadraticCostSeconds: 0.006`：
+    2026-12-02 按 bge-m3（CPU）生产 `run_steps` 分步计时重校准：全链路单条
+    0.77–1.14 s（拉取+冷编码+评分+持久化+写回），结构学习二次项
+    0.0032–0.0060（n=420/221），均保守取上沿；1 小时预算的全量训练口径
+    ~680 条（校准前 ~424 条）。机器相关，目标硬件部署时必须用
+    `performance_baseline.py` 重新拟合。训练采样为确定性等间距选取，恰好
+    取满训练上限且含首尾（2026-12-02 前为步长采样，上限接近总数时会过度
+    缩减，见 DESIGN.md §7.13）。
 - 生命周期配置表新增 `r2_training_limit` 字段，页面支持自动 / 手动两种模式。
 - 自动策略在加载时间窗轨迹后决策：预计不超过 1 小时使用全量结构学习；
   超过预算则按剩余预算推荐训练样本数。全量轨迹仍使用冻结结构完成检测和评分。

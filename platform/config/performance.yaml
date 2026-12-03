@@ -2,8 +2,15 @@ version: 1
 description: R2 cold-start performance guardrails.
 r2TrainingLimit: 0
 r2AutoBudgetSeconds: 3600
-r2FullCostPerTraceSeconds: 0.022
-r2TrainingQuadraticCostSeconds: 0.020
+# Cost model recalibrated 2026-12-02 for the bge-m3 encoder (CPU) from production
+# run_steps timings: full = pull + cold encode + score + persist + writeback per
+# window trace (measured 0.77-1.14 s/trace, conservative 1.2); training = structure
+# learning quadratic in training samples (measured 0.0032-0.0060 at n=420/221,
+# conservative 0.006). Pre-bge-m3 values (0.022/0.020) ignored encoding entirely.
+# 1h budget now covers ~680 traces full training (was 424). Machine-dependent:
+# re-fit with platform/scripts/performance_baseline.py on target hardware.
+r2FullCostPerTraceSeconds: 1.2
+r2TrainingQuadraticCostSeconds: 0.006
 # Intent cluster model order (k) selection for R2 training. The kernel default
 # "bag-median" is benchmark-frozen; "stability" selects k by per-bag consensus
 # stability S(k) and is the production remediation for flat-silhouette

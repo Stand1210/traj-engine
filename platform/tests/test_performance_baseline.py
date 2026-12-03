@@ -75,6 +75,29 @@ class PerformanceBaselineTest(unittest.TestCase):
         self.assertEqual("trace-0", first[0]["trace_id"])
         self.assertEqual("trace-100", first[-1]["trace_id"])
 
+    def test_r2_training_selection_hits_limit_when_just_below_count(self):
+        traces = [{"trace_id": f"trace-{index}"} for index in range(440)]
+
+        selected = select_r2_training_traces(traces, 423)
+
+        self.assertEqual(423, len(selected))
+        self.assertEqual(423, len({trace["trace_id"] for trace in selected}))
+        self.assertEqual("trace-0", selected[0]["trace_id"])
+        self.assertEqual("trace-439", selected[-1]["trace_id"])
+        ids = [trace["trace_id"] for trace in selected]
+        self.assertEqual(sorted(ids, key=lambda value: int(value.split("-")[1])), ids)
+
+    def test_r2_training_selection_edge_cases(self):
+        traces = [{"trace_id": f"trace-{index}"} for index in range(3)]
+
+        self.assertEqual(traces, select_r2_training_traces(traces, 3))
+        self.assertEqual(traces, select_r2_training_traces(traces, 5))
+        pair = select_r2_training_traces(traces, 2)
+        self.assertEqual(["trace-0", "trace-2"], [trace["trace_id"] for trace in pair])
+        self.assertEqual(traces[:2], select_r2_training_traces(traces[:2], 2))
+        with self.assertRaises(ValueError):
+            select_r2_training_traces(traces, 1)
+
     def test_engine_samples_r2_training_then_scores_full_window(self):
         base_traces = load_base_traces("R1")[:30]
         traces = [

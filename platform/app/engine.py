@@ -97,10 +97,16 @@ def _estimate_r2_full_seconds(trace_count: int, performance: dict) -> float:
 def select_r2_training_traces(traces: list[dict], limit: int) -> list[dict]:
     if limit < 2:
         raise ValueError("R2 training limit must be at least 2")
-    if len(traces) <= limit:
+    count = len(traces)
+    if count <= limit:
         return traces
-    stride = math.ceil(len(traces) / limit)
-    return traces[::stride][: limit - 1] + [traces[-1]]
+    # Evenly spaced indices over [0, count-1]; strictly increasing when count > limit,
+    # so exactly `limit` traces are picked, endpoints included. The previous stride
+    # sampler (traces[::ceil(count/limit)]) roughly halved the sample when the limit
+    # was just below the count (440 with cap 423 -> 221 trained).
+    span = count - 1
+    last = limit - 1
+    return [traces[(index * span) // last] for index in range(limit)]
 
 
 class RunEngine:

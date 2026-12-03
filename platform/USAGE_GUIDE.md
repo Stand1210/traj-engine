@@ -436,7 +436,8 @@ R2 冷启动聚类；R1、查询和调度扫描在 100 条基线下均为秒级�
     使用全量结构学习，超过 1 小时按预算推荐训练样本数。
   - 手动：直接指定结构学习训练上限，适合调优或复现实验。
 - 自动与手动模式都只限制结构学习样本数；时间窗内全部轨迹仍会被检测和评分。
-- 超过训练上限时使用确定性等距抽样，重复执行同一批轨迹会得到相同训练样本。
+- 超过训练上限时使用确定性等间距抽样：恰好取满训练上限、含首条与末条轨迹，
+  重复执行同一批轨迹会得到相同训练样本。
 - Run 详情的 `algorithm` Step 会显示 `trainingTraceCount`、`fullTraceCount`、
   `effectiveTrainingLimit`、`estimatedFullSeconds`、`budgetSeconds` 与 `strategy`。
 
