@@ -71,7 +71,7 @@ class TenantQuotaTest(unittest.TestCase):
     def test_performance_config_exposes_positive_project_default(self):
         config = load_performance_config()
 
-        self.assertEqual(100000, config["projectDefaultMaxTracesPerRun"])
+        self.assertEqual(2000000, config["projectDefaultMaxTracesPerRun"])
 
 
 if __name__ == "__main__":

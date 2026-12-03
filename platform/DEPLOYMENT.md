@@ -357,7 +357,9 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 ### 3.8 Project 轨迹配额部署记录
 
 - `tenants` 表新增一列：
-  - `max_traces_per_run INTEGER NOT NULL DEFAULT 100000`
+  - `max_traces_per_run INTEGER NOT NULL DEFAULT 2000000`
+    （2026-12-03 用户决策由 100000 上调至 2,000,000；存量租户需经配额接口
+    或 `store.update_project_quota` 同步，数据库默认值只影响新租户）
 - 旧 SQLite 库在后端初始化启动时自动 `ALTER TABLE` 补列。
 - 配置入口：`platform/config/performance.yaml` 的
   `projectDefaultMaxTracesPerRun`。

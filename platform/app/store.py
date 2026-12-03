@@ -72,7 +72,7 @@ def _ensure_schema_migrations(connection: sqlite3.Connection) -> None:
     if "max_traces_per_run" not in tenant_columns:
         connection.execute(
             """ALTER TABLE tenants
-               ADD COLUMN max_traces_per_run INTEGER NOT NULL DEFAULT 100000"""
+               ADD COLUMN max_traces_per_run INTEGER NOT NULL DEFAULT 2000000"""
         )
     columns = {
         row["name"]
@@ -289,7 +289,7 @@ def create_tenant(
     public_key: str,
     secret_key: str,
     queue_id: str | None = None,
-    max_traces_per_run: int = 100000,
+    max_traces_per_run: int = 2000000,
 ) -> str:
     if max_traces_per_run < 1:
         raise ValueError("tenant quotas must be positive")
@@ -322,7 +322,7 @@ def create_tenant_with_tier0_ontology(
     secret_key: str,
     ontology_display_name: str,
     queue_id: str | None = None,
-    max_traces_per_run: int = 100000,
+    max_traces_per_run: int = 2000000,
 ) -> dict:
     if max_traces_per_run < 1:
         raise ValueError("tenant quotas must be positive")

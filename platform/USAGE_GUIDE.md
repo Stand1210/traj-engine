@@ -457,7 +457,7 @@ R2 冷启动聚类；R1、查询和调度扫描在 100 条基线下均为秒级�
 - 新 Project 默认值来自 `platform/config/performance.yaml`：
 
 ```yaml
-projectDefaultMaxTracesPerRun: 100000
+projectDefaultMaxTracesPerRun: 2000000
 ```
 
 - 发起 Run 时：

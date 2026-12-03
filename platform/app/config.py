@@ -77,7 +77,7 @@ def load_performance_config(path: Path = CONFIG_ROOT / "performance.yaml") -> di
     training_cost = float(config.get("r2TrainingQuadraticCostSeconds", 0.006))
     batch_size = int(config.get("persistBatchSize", 500))
     score_batch_size = int(config.get("scoreBatchSize", 1000))
-    max_traces = int(config.get("projectDefaultMaxTracesPerRun", 100000))
+    max_traces = int(config.get("projectDefaultMaxTracesPerRun", 2000000))
     intent_k_mode = str(config.get("intentKMode", _cluster.INTENT_K_MODE))
     if limit < 0 or limit == 1:
         raise ValueError("R2 training limit must be 0 for auto mode or at least 2 for manual mode")

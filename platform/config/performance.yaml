@@ -19,4 +19,9 @@ r2TrainingQuadraticCostSeconds: 0.006
 intentKMode: stability
 persistBatchSize: 500
 scoreBatchSize: 1000
-projectDefaultMaxTracesPerRun: 100000
+# Per-tenant default run quota (user decision 2026-12-03: 100k -> 2M). Existing
+# tenants keep the value stored in tenants.max_traces_per_run; raise it via the
+# project-quota API / store.update_project_quota. Note the binding constraint for
+# large windows is the R2 1h budget + bge-m3 encode throughput (~1 s/trace cold),
+# not this quota.
+projectDefaultMaxTracesPerRun: 2000000
