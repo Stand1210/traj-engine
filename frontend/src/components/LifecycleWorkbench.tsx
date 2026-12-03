@@ -53,6 +53,7 @@ export default function LifecycleWorkbench({ onSelect }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [scheduler, setScheduler] = useState<SchedulerStatus | null>(null);
+  const budgetHours = ((schedule?.r2AutoBudgetSeconds ?? 7200) / 3600).toLocaleString();
 
   useEffect(() => {
     void api.ontologies()
@@ -271,7 +272,9 @@ export default function LifecycleWorkbench({ onSelect }: Props) {
                 r2TrainingLimit: event.target.value === "auto" ? 0 : 300
               })}
             >
-              <option value="auto">自动：1 小时内全量，超时按预算采样</option>
+              <option value="auto">
+                {`自动：${budgetHours} 小时内全量，超时按预算采样`}
+              </option>
               <option value="manual">手动：指定训练上限</option>
             </select>
           </label>
@@ -286,8 +289,9 @@ export default function LifecycleWorkbench({ onSelect }: Props) {
             /></label>
           )}
           <p className="scheduler-note">
-            自动策略在加载时间窗轨迹后决策：预计 R2 不超过 1 小时使用全量结构学习；
-            超过 1 小时则按预算推荐训练样本数。窗口内全部轨迹始终参与检测与评分。
+            {`自动策略在加载时间窗轨迹后决策：预计结构学习不超过 ${budgetHours} 小时使用全量训练；
+            超过则按预算恒定采样，窗口再大训练样本也不缩水。R2 只做结构学习；
+            窗口检测与评分由 R1 使用最近完成的结构按周期执行。`}
           </p>
           <label className="checkbox">
             <input

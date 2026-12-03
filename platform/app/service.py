@@ -816,7 +816,26 @@ def create_run(input_data: RunInput, connection=Depends(get_connection)) -> dict
     frozen_state = None
     if input_data.runType == "R1":
         active_structure = store.get_active_structure(connection, input_data.ontologyId)
-        if active_structure is not None and active_structure["state_json"]:
+        if active_structure is None:
+            # R1 is detection-only (DESIGN.md 7.14): it must reuse the latest
+            # completed structure instead of implicitly training one. Trigger an
+            # R2 (training) run first.
+            message = (
+                "no active structure version; R1 detection requires a completed "
+                "R2 training run first"
+            )
+            store.set_run_status(
+                connection, run_id, "failed", error=message, ended=True
+            )
+            store.upsert_run_step(
+                connection, run_id, "failure", "failed",
+                {"error": "no_active_structure", "message": message}, ended=True,
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "no_active_structure", "message": message},
+            )
+        if active_structure["state_json"]:
             try:
                 frozen_state = load_frozen_state(active_structure["state_json"])
                 frozen_state["structure_id"] = active_structure["id"]
@@ -857,7 +876,9 @@ def create_run(input_data: RunInput, connection=Depends(get_connection)) -> dict
             max_traces=effective_limit,
         )
         window = {"start": input_data.windowStart, "end": input_data.windowEnd}
-        if input_data.writebackToLangfuse:
+        # Writeback only makes sense for R1 detection runs; training-only R2 runs
+        # produce no window scores (DESIGN.md 7.14).
+        if input_data.writebackToLangfuse and input_data.runType == "R1":
             score_writer = LangfuseScoreWriter.from_config(
                 profile,
                 endpoints,

@@ -72,7 +72,7 @@ def load_scheduler_config(path: Path = CONFIG_ROOT / "scheduler.yaml") -> dict:
 def load_performance_config(path: Path = CONFIG_ROOT / "performance.yaml") -> dict:
     config = yaml.safe_load(path.read_text(encoding="utf-8"))
     limit = int(config.get("r2TrainingLimit", 0))
-    auto_budget = float(config.get("r2AutoBudgetSeconds", 3600))
+    auto_budget = float(config.get("r2AutoBudgetSeconds", 7200))
     full_cost = float(config.get("r2FullCostPerTraceSeconds", 1.2))
     training_cost = float(config.get("r2TrainingQuadraticCostSeconds", 0.006))
     batch_size = int(config.get("persistBatchSize", 500))

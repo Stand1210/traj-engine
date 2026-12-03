@@ -31,6 +31,12 @@ def main() -> int:
         ).fetchone()
         if run is None:
             raise SystemExit(f"run not found: {args.run_id}")
+        if run["run_type"] != "R1":
+            raise SystemExit(
+                f"run {args.run_id} is {run['run_type']}, not R1: since 2026-12-03 "
+                "R2 runs are training-only and do not score the window "
+                "(DESIGN.md 7.14). Verify packs against an R1 detection run."
+            )
 
         anomaly_rows = _score_rows(
             connection,

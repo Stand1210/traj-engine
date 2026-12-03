@@ -74,6 +74,12 @@ export default function RunOverview({ runId }: Props) {
       <div className="panel run-overview-main">
         <h2>Run 概览</h2>
         {error && <div className="error-banner">{error}</div>}
+        {run?.runType === "R2" && (
+          <div className="muted">
+            训练 Run：仅训练样本参与评分（作为结构学习证据），不产生告警、不写回。
+            本窗口的检测与告警由 R1 使用最近完成的结构按周期执行。
+          </div>
+        )}
         {run && (
           <div className="metric-grid">
             <div><span>状态</span><strong>{run.status}</strong></div>

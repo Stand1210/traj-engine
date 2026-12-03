@@ -616,6 +616,33 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   校验两例）。
 - 无 schema 变更、无新增三方件、无 embedding 模型变更。
 
+### 3.18 R1/R2 职责拆分与训练预算 2h（2026-12-03，DESIGN.md §7.14）
+
+- 行为变更（用户决策）：
+  - **R2 改为纯训练 Run**：只对训练样本编码并做结构学习，落新结构版本
+    （cells/lineage 来自训练样本归属）；不再评分全窗口、`alert_budget`
+    与 `score_writeback` Step 标记 `skipped`
+    （`training_run_detection_deferred_to_r1`）。训练样本的评分行保留在
+    `trace_scores` 作为结构学习证据，不进告警流。
+  - **R1 为唯一检测通道**：始终复用最近已完成的 active 结构；无 active
+    结构时 `POST /runs` 拒绝（409 `no_active_structure`），不再隐式训练。
+  - 写回器只对 R1 装配；调度器经同一 `create_run` 路径，行为一致。
+- 生命周期指标源：`noveltyRate`/`alertRate`/`elapsedHours` 与
+  `_accumulated_novelty_traces` 改为只统计**最近成功 R1**（R2 无窗口
+  分数）。决策树不变：cold_start/阈值 → R2；心跳到期 → R1；首个 R2
+  完成后因无 R1 历史立即补一个 R1，检测不空窗。
+- 配置：`r2AutoBudgetSeconds` 语义从"整段 R2 预算"改为"仅训练段预算"，
+  默认值 3600 → **7200**（`config.py` 缺省同步）；自动策略训练样本上限
+  变为窗口无关的恒定值（当前参数 1.2/0.006 下 ~1000 条），不再随窗口
+  递减。生命周期 GET/PUT 响应新增只读字段 `r2AutoBudgetSeconds`，前端
+  预算文案动态渲染（用户要求预算后续可调，禁止写死）。
+- 前端：R2 Run 概览增加"训练 Run"说明条；生命周期页训练策略文案按新
+  语义与动态预算更新。
+- 工具：`verify_langfuse_pack.py` 限定 R1，对 R2 给出明确报错（对账口径
+  是窗口分数，R2 只有训练样本分数）。
+- 兼容：历史 R2 的窗口分数、告警、lineage 不改写；新旧 R2 共存渲染。
+- 无 schema 变更、无新增三方件；kernel 未动（bench 字节门禁不受影响）。
+
 ## 4. M6.0 生产交付与验收闭环
 
 ### 4.1 一键初始化、升级与启动

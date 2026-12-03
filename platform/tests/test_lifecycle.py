@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+from fastapi import HTTPException
+
 from platform.app import store
 from platform.app.config import load_performance_config
 from platform.app.engine import resolve_r2_training_plan
@@ -30,7 +32,9 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual("auto_full", full_plan["strategy"])
 
         sampled_limit, sampled_plan = resolve_r2_training_plan(10000, 0, performance)
-        self.assertLessEqual(sampled_plan["estimatedTrainingSeconds"], 3600)
+        self.assertLessEqual(
+            sampled_plan["estimatedTrainingSeconds"], sampled_plan["budgetSeconds"]
+        )
         self.assertGreaterEqual(sampled_limit, 2)
         self.assertLess(sampled_limit, 10000)
         self.assertEqual("auto_budget", sampled_plan["strategy"])
@@ -50,10 +54,19 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual("auto_full", plan["strategy"])
         self.assertEqual(440, limit)
         self.assertLessEqual(plan["estimatedFullSeconds"], plan["budgetSeconds"])
-        over_limit, over_plan = resolve_r2_training_plan(1000, 0, performance)
+        # With the 2h auto budget the bge-m3 cost model fits exactly 1000 traces
+        # (1200s full + 6000s quadratic = 7200s); 1001 tips over into sampling.
+        edge_limit, edge_plan = resolve_r2_training_plan(1000, 0, performance)
+        self.assertEqual("auto_full", edge_plan["strategy"])
+        self.assertEqual(1000, edge_limit)
+        over_limit, over_plan = resolve_r2_training_plan(1001, 0, performance)
         self.assertEqual("auto_budget", over_plan["strategy"])
-        self.assertLess(over_limit, 1000)
-        self.assertGreater(over_limit, 2)
+        self.assertEqual(1000, over_limit)
+        # The budget-derived cap is window-independent: any larger window keeps
+        # the same 1000-trace training limit (DESIGN.md 7.14).
+        far_limit, far_plan = resolve_r2_training_plan(100000, 0, performance)
+        self.assertEqual("auto_budget", far_plan["strategy"])
+        self.assertEqual(1000, far_limit)
 
     def test_lifecycle_decisions_and_thresholds(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -163,7 +176,7 @@ class LifecycleTest(unittest.TestCase):
                             ontologyId=ids["ontology_id"],
                             source="langfuse",
                             sourceRef="lifecycle",
-                            runType="R1",
+                            runType="R2",
                             windowStart="2026-01-01T00:00:00Z",
                             windowEnd="2026-01-02T00:00:00Z",
                         ),
@@ -173,6 +186,24 @@ class LifecycleTest(unittest.TestCase):
                 self.assertEqual("queued", run["status"])
                 submit.assert_called_once()
                 self.assertEqual(300, submit.call_args.kwargs["r2_training_limit"])
+
+                # R1 is detection-only (DESIGN.md 7.14): without an active
+                # structure version it is rejected with 409 no_active_structure.
+                with self.assertRaises(HTTPException) as raised:
+                    create_run(
+                        RunInput(
+                            tenantId=ids["tenant_id"],
+                            ontologyId=ids["ontology_id"],
+                            source="langfuse",
+                            sourceRef="lifecycle",
+                            runType="R1",
+                            windowStart="2026-01-01T00:00:00Z",
+                            windowEnd="2026-01-02T00:00:00Z",
+                        ),
+                        connection,
+                    )
+                self.assertEqual(409, raised.exception.status_code)
+                self.assertEqual("no_active_structure", raised.exception.detail["code"])
             finally:
                 connection.close()
 

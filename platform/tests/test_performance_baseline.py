@@ -149,14 +149,40 @@ class PerformanceBaselineTest(unittest.TestCase):
                        WHERE run_id = ? AND name = 'algorithm'""",
                     (run_id,),
                 ).fetchone()["payload_json"]
+                alert_step = connection.execute(
+                    """SELECT status, payload_json FROM run_steps
+                       WHERE run_id = ? AND name = 'alert_budget'""",
+                    (run_id,),
+                ).fetchone()
+                writeback_step = connection.execute(
+                    """SELECT status, payload_json FROM run_steps
+                       WHERE run_id = ? AND name = 'score_writeback'""",
+                    (run_id,),
+                ).fetchone()
+                structure_count = connection.execute(
+                    "SELECT COUNT(*) AS n FROM structure_versions WHERE ontology_id = ?",
+                    (ontology_id,),
+                ).fetchone()["n"]
             finally:
                 connection.close()
 
             self.assertEqual("succeeded", run["status"])
-            self.assertEqual(30, trace_count)
+            # R2 is training-only (DESIGN.md 7.14): only the 8 training samples
+            # are scored as structure-learning evidence; window-wide detection
+            # belongs to the follow-up R1 run.
+            self.assertEqual(8, trace_count)
             self.assertIn('"sampled": true', algorithm_step)
             self.assertIn('"trainingTraceCount": 8', algorithm_step)
             self.assertIn('"fullTraceCount": 30', algorithm_step)
+            self.assertEqual("skipped", alert_step["status"])
+            self.assertIn(
+                "training_run_detection_deferred_to_r1", alert_step["payload_json"]
+            )
+            self.assertEqual("skipped", writeback_step["status"])
+            self.assertIn(
+                "training_run_detection_deferred_to_r1", writeback_step["payload_json"]
+            )
+            self.assertEqual(1, structure_count)
 
 
 if __name__ == "__main__":

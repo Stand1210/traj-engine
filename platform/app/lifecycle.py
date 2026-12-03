@@ -13,8 +13,12 @@ def evaluate_lifecycle_state(connection, ontology_id: str, force_r2: bool = Fals
         return _result("skipped", "schedule_disabled", schedule, None, {})
 
     active_structure = store.get_active_structure(connection, ontology_id)
+    # Detection metrics and the R1 heartbeat come from the latest succeeded R1
+    # (detection) run only; training-only R2 runs produce no window scores
+    # (DESIGN.md 7.14).
     latest_run = connection.execute(
-        """SELECT * FROM cohort_runs WHERE ontology_id = ? AND status = 'succeeded'
+        """SELECT * FROM cohort_runs
+           WHERE ontology_id = ? AND status = 'succeeded' AND run_type = 'R1'
            ORDER BY COALESCE(ended_at, created_at) DESC, id LIMIT 1""",
         (ontology_id,),
     ).fetchone()
@@ -56,6 +60,8 @@ def get_lifecycle_schedule(connection, ontology_id: str) -> dict | None:
 
 
 def serialize_schedule(row: dict) -> dict:
+    from platform.app.config import load_performance_config
+
     return {
         "id": row["id"],
         "ontologyId": row["ontology_id"],
@@ -70,6 +76,10 @@ def serialize_schedule(row: dict) -> dict:
         "r2MinNoveltyTraces": row["r2_min_novelty_traces"],
         "r2TrainingLimit": row["r2_training_limit"],
         "r2AlertRateThreshold": row["r2_alert_rate_threshold"],
+        # Read-only view of the performance-config training budget (DESIGN.md
+        # 7.14); not settable via the lifecycle API, shown so the console never
+        # hardcodes the budget hours.
+        "r2AutoBudgetSeconds": float(load_performance_config()["r2AutoBudgetSeconds"]),
         "writebackToLangfuse": bool(row["writeback_to_langfuse"]),
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
@@ -132,7 +142,7 @@ def _accumulated_novelty_traces(connection, ontology_id: str, active_structure) 
         """SELECT COUNT(DISTINCT ts.trace_id) AS novelty_count
            FROM trace_scores AS ts
            JOIN cohort_runs AS r ON r.id = ts.run_id
-           WHERE r.ontology_id = ? AND r.status = 'succeeded'
+           WHERE r.ontology_id = ? AND r.status = 'succeeded' AND r.run_type = 'R1'
              AND r.created_at > ? AND ts.is_abstain = 1""",
         (ontology_id, anchor["created_at"]),
     ).fetchone()

@@ -1469,6 +1469,10 @@ components:
         r2NoveltyThreshold: {type: number, minimum: 0, maximum: 1}
         r2MinNoveltyTraces: {type: integer, minimum: 0, default: 50}
         r2AlertRateThreshold: {type: number, minimum: 0, maximum: 1}
+        r2AutoBudgetSeconds:
+          type: number
+          readOnly: true
+          description: Training-segment budget from performance.yaml (DESIGN.md 7.14); not settable via this API.
         writebackToLangfuse: {type: boolean}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}

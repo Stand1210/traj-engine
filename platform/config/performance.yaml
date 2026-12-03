@@ -1,7 +1,12 @@
 version: 1
 description: R2 cold-start performance guardrails.
 r2TrainingLimit: 0
-r2AutoBudgetSeconds: 3600
+# Training-segment budget for R2 (DESIGN.md 7.14: R2 is training-only since
+# 2026-12-03, so this no longer covers window scoring). Auto mode trains on the
+# largest sample whose encode+learning estimate fits the budget -- constant for
+# any window above it (~1000 traces at 7200s with the costs below). Expected to
+# be tuned over time: change it here only, the lifecycle page reads it live.
+r2AutoBudgetSeconds: 7200
 # Cost model recalibrated 2026-12-02 for the bge-m3 encoder (CPU) from production
 # run_steps timings: full = pull + cold encode + score + persist + writeback per
 # window trace (measured 0.77-1.14 s/trace, conservative 1.2); training = structure

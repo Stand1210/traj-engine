@@ -283,6 +283,7 @@ export interface LifecycleSchedule {
   r2MinNoveltyTraces: number;
   r2TrainingLimit: number;
   r2AlertRateThreshold: number;
+  r2AutoBudgetSeconds: number;
   writebackToLangfuse: boolean;
   createdAt: string;
   updatedAt: string;

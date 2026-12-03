@@ -68,13 +68,15 @@ def resolve_r2_training_plan(
             "budgetSeconds": budget,
         }
 
-    remaining_budget = budget - float(performance["r2FullCostPerTraceSeconds"]) * trace_count
-    if remaining_budget <= 0:
-        effective_limit = 2
-    else:
-        effective_limit = int(math.floor(math.sqrt(
-            remaining_budget / float(performance["r2TrainingQuadraticCostSeconds"])
-        )))
+    # Training-only budget (DESIGN.md 7.14): the estimate covers encode + structure
+    # learning of the training set alone, so the auto sample cap is constant for
+    # any window larger than the cap -- it no longer shrinks as the window grows.
+    full_cost = float(performance["r2FullCostPerTraceSeconds"])
+    training_cost = float(performance["r2TrainingQuadraticCostSeconds"])
+    effective_limit = int(math.floor(
+        (-full_cost + math.sqrt(full_cost * full_cost + 4.0 * training_cost * budget))
+        / (2.0 * training_cost)
+    ))
     effective_limit = max(2, min(trace_count, effective_limit))
     estimated_seconds = _estimate_r2_full_seconds(effective_limit, performance)
     return effective_limit, {
@@ -270,31 +272,41 @@ class RunEngine:
                     training = select_r2_training_traces(
                         traces, effective_r2_training_limit
                     )
-                    training_result, _ = run_production(
+                    # R2 is training-only (DESIGN.md 7.14): encode + learn structure
+                    # from the training sample alone. Window-wide detection is the
+                    # R1's job against the structure this run activates.
+                    result, training_rows = run_production(
                         training,
                         ontology_id or source_ref,
                         intent_encoder=self.intent_encoder,
                         intent_k_mode=self.intent_k_mode,
                         ontology_override=ontology_override,
                     )
-                    frozen_state = training_result["frozen_state"]
                 report_dir = out_root / source_ref
                 report_dir.mkdir(parents=True, exist_ok=True)
                 score_path = report_dir / "scores.jsonl"
-                with score_path.open("w", encoding="utf-8", newline="\n") as handle:
-                    result, _score_rows = run_production(
-                        traces,
-                        ontology_id or source_ref,
-                        frozen_state=frozen_state,
-                        intent_encoder=self.intent_encoder,
-                        intent_k_mode=self.intent_k_mode,
-                        ontology_override=ontology_override,
-                        run_mode="R2" if training is not None else None,
-                        score_sink=lambda row: handle.write(
-                            json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
-                        ),
-                        score_batch_size=self.score_batch_size,
-                    )
+                if training is not None:
+                    # Persist the training sample's score rows as structure-learning
+                    # evidence (cells/lineage derive from them); no window scoring.
+                    with score_path.open("w", encoding="utf-8", newline="\n") as handle:
+                        for row in training_rows:
+                            handle.write(
+                                json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
+                            )
+                else:
+                    with score_path.open("w", encoding="utf-8", newline="\n") as handle:
+                        result, _score_rows = run_production(
+                            traces,
+                            ontology_id or source_ref,
+                            frozen_state=frozen_state,
+                            intent_encoder=self.intent_encoder,
+                            intent_k_mode=self.intent_k_mode,
+                            ontology_override=ontology_override,
+                            score_sink=lambda row: handle.write(
+                                json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
+                            ),
+                            score_batch_size=self.score_batch_size,
+                        )
                 if training is not None:
                     result["cold_start"] = trace_count < regime_config.COLD_START_MIN_TRACES
                     result["training"] = {
@@ -334,6 +346,21 @@ class RunEngine:
                     connection, run_id, "persist", "succeeded",
                     {"benchmark_exact": exact}, ended=True,
                 )
+                is_training_run = (not is_benchmark) and training is not None
+                if is_training_run:
+                    # Training-only R2 (DESIGN.md 7.14): alerting and Langfuse
+                    # writeback belong to R1 detection runs.
+                    store.upsert_run_step(
+                        connection, run_id, "alert_budget", "skipped",
+                        {"reason": "training_run_detection_deferred_to_r1"}, ended=True,
+                    )
+                    store.upsert_run_step(
+                        connection, run_id, "score_writeback", "skipped",
+                        {"reason": "training_run_detection_deferred_to_r1"}, ended=True,
+                    )
+                    store.set_run_status(connection, run_id, "succeeded", ended=True)
+                    self.canceled_runs.discard(run_id)
+                    return
                 alert_summary = persist_alert_decisions(connection, run_id)
                 store.upsert_run_step(
                     connection, run_id, "alert_budget", "succeeded", alert_summary, ended=True,
