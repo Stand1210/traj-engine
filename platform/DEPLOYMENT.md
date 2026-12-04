@@ -330,7 +330,7 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
     0.77–1.14 s（拉取+冷编码+评分+持久化+写回），结构学习二次项
     0.0032–0.0060（n=420/221），均保守取上沿；1 小时预算的全量训练口径
     ~680 条（校准前 ~424 条）。机器相关，目标硬件部署时必须用
-    `performance_baseline.py` 重新拟合。训练采样为确定性等间距选取，恰好
+    `calibrate_r2_cost.py` 重新标定（§3.19）。训练采样为确定性等间距选取，恰好
     取满训练上限且含首尾（2026-12-02 前为步长采样，上限接近总数时会过度
     缩减，见 DESIGN.md §7.13）。
 - 生命周期配置表新增 `r2_training_limit` 字段，页面支持自动 / 手动两种模式。
@@ -642,6 +642,43 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   是窗口分数，R2 只有训练样本分数）。
 - 兼容：历史 R2 的窗口分数、告警、lineage 不改写；新旧 R2 共存渲染。
 - 无 schema 变更、无新增三方件；kernel 未动（bench 字节门禁不受影响）。
+
+### 3.19 R2 成本系数环境标定工具与三系数模型（2026-12-03，DESIGN.md §7.16）
+
+- 背景：§3.18 当日实测 1000 条训练 Run 的 `algorithm` Step 仅 604s，而
+  成本模型估算 7200s（高估约 12 倍）——旧系数来自整段 R2（含拉取/写回）
+  的保守上沿，拆分后口径偏松；且内网服务器算力与内存均强于开发笔记本，
+  系数必须在目标环境重标定。
+- 新增脚本：`platform/scripts/calibrate_r2_cost.py`。
+  - 本地基准轨迹驱动，**无 Langfuse 依赖**（内网启动前可跑）；
+  - 编码与训练分开计时：编码每次重复用全新 EmbeddingCache（冷编码），
+    训练走完整 `run_production`（R2 模式、复用 bench 自带 embedding）；
+  - 三系数最小二乘拟合 `fixed + a·n + b·n²`；计时 rep 不开 tracemalloc
+    （分配追踪开销曾使 500 档虚高 ~50%），内存单列一个 rep 测量；
+  - 超 bench 规模（4000 条）用 `--scale` 会话保持克隆扩量；
+  - 输出报告 JSON（测点/拟合系数/按预算解出的上限/预估峰值内存/建议
+    YAML 值/拟合告警）；**脚本不写配置**，审阅后手工改 YAML 并在本节
+    登记。
+  - `BgeM3IntentEncoder` 新增公开方法 `replace_cache()`（仅校准使用，
+    生产路径不调用）。
+- **模型形态变更（用户拍板）**：成本模型升级为三系数，新增配置项
+  `r2TrainingFixedSeconds`——实测训练成本是"固定开销 + 线性"（到
+  n=30000 无平方爆炸），两系数模型无常数项会在日常小窗口低估成本。
+  `resolve_r2_training_plan` 解 `fixed + a·n + b·n² ≤ budget`；预算不
+  覆盖固定开销时回落最小训练集 2 条。
+- 决策（用户拍板）：**显式标定，不做服务启动自动校准**——避免每次重启
+  系数漂移导致训练上限与结构版本不可预期；标定是部署/迁移的一次性动作，
+  纳入 `INTRANET_HANDOFF.md` 接管清单。
+- 无 schema 变更、无新增三方件；kernel 未动（bench 字节门禁不受影响）。
+- **标定验收 #1（2026-12-03，开发笔记本 8 核 i7 / Python 3.11）**：
+  档位 n=200/500/1000/2000/4000/8000/16000/30000 × 2 reps（≥8000 用
+  `--scale` 克隆）；编码 0.163 s/条（冷 bge-m3，严格线性）；训练进入
+  平台期 ~330-580s（固定开销主导，无平方爆炸）；内存 0.021 MB/条线性。
+  报告：`platform/var/r2-cost-calibration-laptop{,-scale,-4000}.json`
+  （var 不入库）。写入配置：`r2TrainingFixedSeconds: 500` /
+  `r2FullCostPerTraceSeconds: 0.18` / `r2TrainingQuadraticCostSeconds:
+  0.00001`（平方项为护栏非拟合值）⟹ 2h 预算训练上限 **18404 条**
+  （窗口无关恒定；区间内保守约 2 倍余量）。
 
 ## 4. M6.0 生产交付与验收闭环
 

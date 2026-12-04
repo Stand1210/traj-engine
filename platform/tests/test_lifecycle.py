@@ -31,12 +31,12 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual(300, full_limit)
         self.assertEqual("auto_full", full_plan["strategy"])
 
-        sampled_limit, sampled_plan = resolve_r2_training_plan(10000, 0, performance)
+        sampled_limit, sampled_plan = resolve_r2_training_plan(20000, 0, performance)
         self.assertLessEqual(
             sampled_plan["estimatedTrainingSeconds"], sampled_plan["budgetSeconds"]
         )
         self.assertGreaterEqual(sampled_limit, 2)
-        self.assertLess(sampled_limit, 10000)
+        self.assertLess(sampled_limit, 20000)
         self.assertEqual("auto_budget", sampled_plan["strategy"])
 
         manual_limit, manual_plan = resolve_r2_training_plan(10000, 300, performance)
@@ -44,9 +44,10 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual("manual", manual_plan["strategy"])
 
     def test_r2_training_plan_bge_m3_calibration_keeps_440_full(self):
-        # Regression for the 2026-12-02 recalibration: with the bge-m3 cost model,
-        # a 440-trace window must stay auto_full (pre-bge-m3 parameters estimated
-        # 3882s > 3600s budget and down-sampled training to 221 of 440 traces).
+        # Regression anchors for the 2026-12-03 three-coefficient calibration
+        # (DESIGN.md 7.16): fixed=500s + 0.18s/trace + 1e-5s/trace^2 on the
+        # development laptop. A 440-trace window must stay auto_full, and the
+        # 2h budget caps training at a window-independent 18404 traces.
         performance = load_performance_config()
 
         limit, plan = resolve_r2_training_plan(440, 0, performance)
@@ -54,19 +55,19 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual("auto_full", plan["strategy"])
         self.assertEqual(440, limit)
         self.assertLessEqual(plan["estimatedFullSeconds"], plan["budgetSeconds"])
-        # With the 2h auto budget the bge-m3 cost model fits exactly 1000 traces
-        # (1200s full + 6000s quadratic = 7200s); 1001 tips over into sampling.
-        edge_limit, edge_plan = resolve_r2_training_plan(1000, 0, performance)
+        # The boundary is exactly 18404: estimated(18404) = 7199.8s fits the
+        # 7200s budget, estimated(18405) = 7200.1s does not.
+        edge_limit, edge_plan = resolve_r2_training_plan(18404, 0, performance)
         self.assertEqual("auto_full", edge_plan["strategy"])
-        self.assertEqual(1000, edge_limit)
-        over_limit, over_plan = resolve_r2_training_plan(1001, 0, performance)
+        self.assertEqual(18404, edge_limit)
+        over_limit, over_plan = resolve_r2_training_plan(18405, 0, performance)
         self.assertEqual("auto_budget", over_plan["strategy"])
-        self.assertEqual(1000, over_limit)
+        self.assertEqual(18404, over_limit)
         # The budget-derived cap is window-independent: any larger window keeps
-        # the same 1000-trace training limit (DESIGN.md 7.14).
+        # the same training limit (DESIGN.md 7.14).
         far_limit, far_plan = resolve_r2_training_plan(100000, 0, performance)
         self.assertEqual("auto_budget", far_plan["strategy"])
-        self.assertEqual(1000, far_limit)
+        self.assertEqual(18404, far_limit)
 
     def test_lifecycle_decisions_and_thresholds(self):
         with tempfile.TemporaryDirectory() as directory:

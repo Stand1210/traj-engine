@@ -3,19 +3,21 @@ description: R2 cold-start performance guardrails.
 r2TrainingLimit: 0
 # Training-segment budget for R2 (DESIGN.md 7.14: R2 is training-only since
 # 2026-12-03, so this no longer covers window scoring). Auto mode trains on the
-# largest sample whose encode+learning estimate fits the budget -- constant for
-# any window above it (~1000 traces at 7200s with the costs below). Expected to
-# be tuned over time: change it here only, the lifecycle page reads it live.
+# largest sample whose fixed+encode+learning estimate fits the budget --
+# constant for any window above it (~18400 traces at 7200s with the costs
+# below). Expected to be tuned over time: change it here only, the lifecycle
+# page reads it live.
 r2AutoBudgetSeconds: 7200
-# Cost model recalibrated 2026-12-02 for the bge-m3 encoder (CPU) from production
-# run_steps timings: full = pull + cold encode + score + persist + writeback per
-# window trace (measured 0.77-1.14 s/trace, conservative 1.2); training = structure
-# learning quadratic in training samples (measured 0.0032-0.0060 at n=420/221,
-# conservative 0.006). Pre-bge-m3 values (0.022/0.020) ignored encoding entirely.
-# 1h budget now covers ~680 traces full training (was 424). Machine-dependent:
-# re-fit with platform/scripts/performance_baseline.py on target hardware.
-r2FullCostPerTraceSeconds: 1.2
-r2TrainingQuadraticCostSeconds: 0.006
+# Three-coefficient training cost model (DESIGN.md 7.16), fitted 2026-12-03 by
+# platform/scripts/calibrate_r2_cost.py on the development laptop (8-core i7,
+# Python 3.11) over n = 200..30000: training shows a fixed pipeline overhead
+# (~330-580s, conservative 500) plus a mild linear drift; encoding dominates at
+# scale (0.163 s/trace cold bge-m3). No quadratic explosion observed up to
+# n=30000; the quadratic term is a guard, not a fit. Machine-dependent: re-run
+# calibrate_r2_cost.py on target hardware before intranet deployment.
+r2TrainingFixedSeconds: 500
+r2FullCostPerTraceSeconds: 0.18
+r2TrainingQuadraticCostSeconds: 0.00001
 # Intent cluster model order (k) selection for R2 training. The kernel default
 # "bag-median" is benchmark-frozen; "stability" selects k by per-bag consensus
 # stability S(k) and is the production remediation for flat-silhouette

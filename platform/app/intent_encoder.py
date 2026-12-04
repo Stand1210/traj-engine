@@ -150,6 +150,14 @@ class BgeM3IntentEncoder:
     def cache_fingerprint(self) -> str:
         return self._cache_fingerprint
 
+    def replace_cache(self, cache: "EmbeddingCache | None") -> None:
+        """Swap the embedding cache.
+
+        Calibration tooling uses this with a fresh cache file to measure
+        cold-cache encoding cost; production engines never call it.
+        """
+        self._cache = cache
+
     def _compute_cache_fingerprint(self) -> str:
         canonical = json.dumps(
             {

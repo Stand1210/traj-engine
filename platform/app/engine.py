@@ -68,15 +68,28 @@ def resolve_r2_training_plan(
             "budgetSeconds": budget,
         }
 
-    # Training-only budget (DESIGN.md 7.14): the estimate covers encode + structure
-    # learning of the training set alone, so the auto sample cap is constant for
-    # any window larger than the cap -- it no longer shrinks as the window grows.
+    # Training-only budget (DESIGN.md 7.14/7.16): the estimate covers fixed
+    # pipeline overhead + encode (linear) + structure learning (quadratic
+    # guard) of the training set alone, so the auto sample cap is constant
+    # for any window larger than the cap -- it no longer shrinks as the
+    # window grows.
     full_cost = float(performance["r2FullCostPerTraceSeconds"])
     training_cost = float(performance["r2TrainingQuadraticCostSeconds"])
-    effective_limit = int(math.floor(
-        (-full_cost + math.sqrt(full_cost * full_cost + 4.0 * training_cost * budget))
-        / (2.0 * training_cost)
-    ))
+    fixed_seconds = float(performance.get("r2TrainingFixedSeconds", 0.0))
+    effective_budget = budget - fixed_seconds
+    if effective_budget <= 0:
+        # Budget does not even cover the fixed overhead: fall back to the
+        # minimum training set rather than refusing the run.
+        effective_limit = 2
+    elif training_cost <= 0:
+        effective_limit = int(math.floor(effective_budget / full_cost))
+    else:
+        effective_limit = int(math.floor(
+            (-full_cost + math.sqrt(
+                full_cost * full_cost + 4.0 * training_cost * effective_budget
+            ))
+            / (2.0 * training_cost)
+        ))
     effective_limit = max(2, min(trace_count, effective_limit))
     estimated_seconds = _estimate_r2_full_seconds(effective_limit, performance)
     return effective_limit, {
@@ -93,7 +106,11 @@ def resolve_r2_training_plan(
 def _estimate_r2_full_seconds(trace_count: int, performance: dict) -> float:
     full_cost = float(performance["r2FullCostPerTraceSeconds"])
     training_cost = float(performance["r2TrainingQuadraticCostSeconds"])
-    return round(full_cost * trace_count + training_cost * trace_count * trace_count, 3)
+    fixed_seconds = float(performance.get("r2TrainingFixedSeconds", 0.0))
+    return round(
+        fixed_seconds + full_cost * trace_count + training_cost * trace_count * trace_count,
+        3,
+    )
 
 
 def select_r2_training_traces(traces: list[dict], limit: int) -> list[dict]:
@@ -134,6 +151,7 @@ class RunEngine:
         self.r2_auto_budget = float(performance["r2AutoBudgetSeconds"])
         self.r2_full_cost = float(performance["r2FullCostPerTraceSeconds"])
         self.r2_training_cost = float(performance["r2TrainingQuadraticCostSeconds"])
+        self.r2_training_fixed = float(performance.get("r2TrainingFixedSeconds", 0.0))
         self.persist_batch_size = int(performance["persistBatchSize"])
         self.score_batch_size = int(performance["scoreBatchSize"])
         self.intent_k_mode = str(performance["intentKMode"])
@@ -265,6 +283,7 @@ class RunEngine:
                         "r2AutoBudgetSeconds": self.r2_auto_budget,
                         "r2FullCostPerTraceSeconds": self.r2_full_cost,
                         "r2TrainingQuadraticCostSeconds": self.r2_training_cost,
+                        "r2TrainingFixedSeconds": self.r2_training_fixed,
                     }
                     effective_r2_training_limit, training_plan = resolve_r2_training_plan(
                         trace_count, requested_r2_training_limit, performance

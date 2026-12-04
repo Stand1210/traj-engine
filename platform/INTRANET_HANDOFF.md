@@ -205,6 +205,15 @@ npm --prefix frontend run build
 6. 启用意图编码器时：启动前 `verify_model_assets` 退出码 0；冷启动至健康
    约 45s（含权重校验与加载，实测 44.5s）；故意移除任一权重文件后启动必须
    失败且错误信息含修复指引（验收红线，不得跳过）。
+7. **R2 成本系数在内网服务器上重标定**（DESIGN.md §7.16 / DEPLOYMENT.md
+   §3.19）：启动服务**之前**运行
+   `python platform/scripts/calibrate_r2_cost.py --output platform/var/r2-cost-calibration-intranet.json`
+   （无 Langfuse 依赖；服务器建议 `--sizes 200 500 1000 2000 4000 --reps 3`，
+   超 4000 加 `--scale`）。审阅报告后手工更新 `platform/config/performance.yaml`
+   的 `r2TrainingFixedSeconds` / `r2FullCostPerTraceSeconds` /
+   `r2TrainingQuadraticCostSeconds`，并在 `DEPLOYMENT.md` §3.19 追加一条
+   标定验收记录。出厂系数标定于开发笔记本，不重标定则训练上限不反映
+   内网真实算力。
 
 ## 8. 数据迁移
 
@@ -284,6 +293,7 @@ npm --prefix frontend run build
 - [ ] 空数据库初始化成功。
 - [ ] `selfhosted-v4` 指向内网 Langfuse v4。
 - [ ] Health、冒烟、平台测试、前端构建全部通过。
+- [ ] R2 成本系数已用 `calibrate_r2_cost.py` 在内网服务器标定并登记（§7 第 7 项）。
 - [ ] 凭据只存在于内网 secret / `.env`。
 - [ ] 新 AI 工具已阅读并复述 `AGENTS.md` 和本文。
 - [ ] 后续开发继续把部署、依赖、模型变化同步记录到 `platform/DEPLOYMENT.md`。
