@@ -680,6 +680,35 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   0.00001`（平方项为护栏非拟合值）⟹ 2h 预算训练上限 **18404 条**
   （窗口无关恒定；区间内保守约 2 倍余量）。
 
+### 3.20 Langfuse 数据源 429 尊重服务端 retryAfterSeconds（2026-12-04）
+
+- 背景：40200 条窗口 R2 实测（`run-2ac6164c278b4090`）在
+  `load_source` 阶段失败——Cloud v4 observations 接口限流
+  `limit=30`，客户端原重试只做 0.1s 起步指数退避，3 次尝试在同一个
+  限流窗口内耗尽后放弃；修复后重试（`run-e86b145b2c52409f`）又遭遇
+  开发代理 ~30s 瞬时隧道故障（504），默认网络重试预算（3 次 × 0.1s
+  起步 ≈ 1.5s）同样不够。
+- 变更（仅 `platform/app/langfuse_source.py` 与 `service.py`，平台层
+  不影响 `code_hash`）：
+  - `_request` 收到 429 时解析响应体 `details.retryAfterSeconds` 并
+    优先按该值等待（封顶 120s）；响应体无该字段时回落指数退避，退避
+    时长统一封顶 120s；
+  - Run 路径（`create_run`，手动与 scheduler 共用）数据源重试预算提至
+    `max_retries=15, retry_backoff_seconds=2.0`（退避封顶 120s，单页约
+    20 分钟容忍度），可扛过分钟级代理/网络抖动（开发代理实测 flap 2-15
+    分钟隧道 504）；precheck 等短调用保持默认。
+- 测试：`test_langfuse_source.py` 新增 3 例（尊重 hint / hint 封顶 /
+  无 hint 回落退避），`test_langfuse_source + test_scheduler` 20/20 OK。
+- 无 schema 变更、无新增三方件。
+- **加固验收（2026-12-04）**：40200 条窗口 R2 Run
+  `run-385bebdd15a2429f` succeeded。期间代理多次分钟级 flap 均被重试
+  吸收。`load_source` 21876s（含代理重试等待）、`algorithm` 982s、
+  `persist` 36s，总 22894s；training plan：`strategy=auto_budget`、
+  `fullTraceCount=40200`、`effectiveTrainingLimit=18404`、
+  `estimatedTrainingSeconds=7199.8`（预算 7200s）。algorithm 实测
+  982s 远低于估算，因训练样本含会话保持克隆、embedding 缓存命中率
+  高（唯一 intent 文本约 4000 条），属保守方向偏差。
+
 ## 4. M6.0 生产交付与验收闭环
 
 ### 4.1 一键初始化、升级与启动

@@ -1,5 +1,6 @@
 import unittest
 from http.client import IncompleteRead
+from unittest import mock
 
 from platform.app.langfuse_source import LangfuseTraceSource
 from platform.app.langfuse_source import LangfuseHttpError
@@ -146,6 +147,78 @@ class LangfuseTraceSourceTest(unittest.TestCase):
         list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
 
         self.assertEqual(2, transport.calls)
+
+    def test_429_honors_server_retry_after(self):
+        class RateLimitTransport(FakeTransport):
+            def __init__(self):
+                super().__init__([{"data": [], "meta": {"cursor": None}}])
+                self.calls = 0
+
+            def __call__(self, url, params, headers):
+                self.calls += 1
+                if self.calls <= 2:
+                    raise LangfuseHttpError(
+                        429,
+                        '{"message":"Rate limit exceeded","code":"rate_limited",'
+                        '"details":{"retryAfterSeconds":7,"limit":30,"remaining":0}}',
+                    )
+                return super().__call__(url, params, headers)
+
+        transport = RateLimitTransport()
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=transport)
+        sleeps = []
+        with mock.patch("platform.app.langfuse_source.time.sleep", side_effect=sleeps.append):
+            list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual(3, transport.calls)
+        # Server hint wins over the client-side exponential backoff.
+        self.assertEqual([7.0, 7.0], sleeps)
+
+    def test_429_retry_after_is_capped(self):
+        class HugeRetryAfterTransport(FakeTransport):
+            def __init__(self):
+                super().__init__([{"data": [], "meta": {"cursor": None}}])
+                self.calls = 0
+
+            def __call__(self, url, params, headers):
+                self.calls += 1
+                if self.calls == 1:
+                    raise LangfuseHttpError(
+                        429,
+                        '{"details":{"retryAfterSeconds":99999}}',
+                    )
+                return super().__call__(url, params, headers)
+
+        transport = HugeRetryAfterTransport()
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=transport)
+        sleeps = []
+        with mock.patch("platform.app.langfuse_source.time.sleep", side_effect=sleeps.append):
+            list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual([120.0], sleeps)
+
+    def test_429_without_retry_after_uses_backoff(self):
+        class BareRateLimitTransport(FakeTransport):
+            def __init__(self):
+                super().__init__([{"data": [], "meta": {"cursor": None}}])
+                self.calls = 0
+
+            def __call__(self, url, params, headers):
+                self.calls += 1
+                if self.calls == 1:
+                    raise LangfuseHttpError(429, "rate limited")
+                return super().__call__(url, params, headers)
+
+        transport = BareRateLimitTransport()
+        source = LangfuseTraceSource(
+            "https://langfuse.example", "pk", "sk",
+            transport=transport, retry_backoff_seconds=0.5,
+        )
+        sleeps = []
+        with mock.patch("platform.app.langfuse_source.time.sleep", side_effect=sleeps.append):
+            list(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual([0.5], sleeps)
 
     def test_retries_incomplete_http_read_once(self):
         class IncompleteReadTransport(FakeTransport):

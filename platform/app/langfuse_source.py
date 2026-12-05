@@ -196,12 +196,16 @@ class LangfuseTraceSource:
                 if error.status_code != 429 or attempt == self.max_retries:
                     raise
                 last_error = error
+                retry_after = _retry_after_seconds(error.body)
+                if retry_after is not None:
+                    time.sleep(retry_after)
+                    continue
             except (OSError, TimeoutError, http.client.IncompleteRead) as error:
                 if attempt == self.max_retries:
                     raise
                 last_error = error
             if self.retry_backoff_seconds:
-                time.sleep(self.retry_backoff_seconds * (2 ** attempt))
+                time.sleep(min(self.retry_backoff_seconds * (2 ** attempt), 120.0))
         raise last_error
 
 
@@ -213,6 +217,25 @@ def _decode_json(body: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Langfuse API response must be a JSON object")
     return value
+
+
+def _retry_after_seconds(body: str) -> float | None:
+    """Extract the server-provided retry delay from a 429 response body.
+
+    Langfuse Cloud returns {"details": {"retryAfterSeconds": N, ...}}; honor
+    it (capped) instead of the client-side exponential backoff so a single
+    rate-limit window does not exhaust the retry budget.
+    """
+    try:
+        details = json.loads(body).get("details")
+    except (json.JSONDecodeError, AttributeError):
+        return None
+    if not isinstance(details, dict):
+        return None
+    seconds = details.get("retryAfterSeconds")
+    if not isinstance(seconds, (int, float)) or seconds < 0:
+        return None
+    return min(float(seconds), 120.0)
 
 
 def _canonical_json(observation: dict, exclude: tuple[str, ...] = ()) -> str:

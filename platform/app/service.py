@@ -874,6 +874,12 @@ def create_run(input_data: RunInput, connection=Depends(get_connection)) -> dict
                 "secretKey": langfuse_tenant["secret_key"],
             },
             max_traces=effective_limit,
+            # Long windows pull hundreds of pages; the default retry budget
+            # (3 x 0.1s exponential) cannot survive transient proxy outages.
+            # The dev-LAN proxy flaps for minutes at a stretch (observed
+            # 2-15min tunnel 504s), so allow ~20 minutes of retries per page.
+            max_retries=15,
+            retry_backoff_seconds=2.0,
         )
         window = {"start": input_data.windowStart, "end": input_data.windowEnd}
         # Writeback only makes sense for R1 detection runs; training-only R2 runs
