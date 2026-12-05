@@ -185,7 +185,7 @@ export default function LifecycleWorkbench({ onSelect }: Props) {
             <span>R2 训练上限</span>
             <strong>
               {schedule
-                ? (schedule.r2TrainingLimit === 0 ? "自动（1 小时预算）" : `${schedule.r2TrainingLimit} 条`)
+                ? (schedule.r2TrainingLimit === 0 ? `自动（${budgetHours} 小时预算）` : `${schedule.r2TrainingLimit} 条`)
                 : "-"}
             </strong>
           </div>
