@@ -281,6 +281,38 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
     一致；Run 报告 `sourceTraversal` 中的 `duplicate_observation_ids` 是接口
     侧重复计数（正常现象），`conflict_trace_ids` 大于 0 才是数据完整性问题
     （对应轨迹按 incomplete 显式丢弃，可数可审计）。
+- **本体业务旋钮（§7.17，两个可被消费的 validators）**：
+  - `number_traceable`（答案数字溯源契约）：`min_ratio`（默认 1.0，低于即硬性
+    违规）与 `floor`（默认 0.5，低于即 t0_result_broken 否决门）。**整项不声明
+    ⟹ 溯源判据与 t0 门不生效**（tier0 零约束语义）。
+  - `loop_grouping`（runaway loop 分组策略）：`exclude_kinds` 分号分隔。给每个
+    assistant message 挂多个 LLM 子 span 的 agent 框架（opencode 类）应填
+    `llm;process`，否则正常多轮对话会被误判 runaway loop。
+  - 变更走「发布新本体版本 → 人工审阅 → 触发新 R2 重建结构 → R1 验证」
+    （与既有本体变更流程一致，见 §3.3）。
+  - 内网 opencode 2 天数据标定参考（2026-12-09，`min_ratio=0.25,floor=0.2` +
+    `exclude_kinds=llm;process`）：告警率 89.3% → 31.3%，loop_runaway 门清零。
+    详见 `DESIGN.md` §7.17。
+- **内网 opencode 项目落地步骤（2026-12-09 标定，★终态 = 方案 B，已复现验证）**：
+  1. 在「业务接入/本体管理」发布新本体版本，于既有 YAML 增补（其余键不动）：
+     ```yaml
+     validators:
+       - id: v_loop_grouping
+         kind: loop_grouping
+         target: process
+         spec: exclude_kinds=llm;process
+     ```
+     ★**不要声明 `number_traceable`**：复现证明该契约与代码评审类 workload
+     存在方法论边界（答案数字源自 diff 内容，不经 tool/retrieval output），
+     声明后无论阈值多宽都会产生结构性误报。
+  2. 人工审阅后激活该版本（发布即不可变，激活前可核对 diff）。
+  3. 触发一次新 R2（训练窗口 ≥1 天）重建结构版本——本体变更不重建结构时
+     R1 沿旧结构运行，新旋钮不生效。
+  4. R1 验证预期（2 天窗口 1748 条实测）：告警率 ~87% → **~18.5%**；
+     `loop_runaway` 与 t0/t2 门为 0，唯一硬门 `t1_unfinished`（~2.5%）；
+     剩余主因 bash:dur / unfinished 等统计离群类。
+  - 标定过程留档（复现三级跳 89.3% → 31.3% → 18.5%，中间档
+    `min_ratio=0.25,floor=0.2` + loop_grouping 为 31.3%）：`DESIGN.md` §7.17。
 
 ## 4. 结果解读
 

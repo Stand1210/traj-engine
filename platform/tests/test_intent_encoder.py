@@ -202,6 +202,32 @@ class CacheTest(unittest.TestCase):
             hits = reopened.get_many([encoder._cache_key("hello world")])
             self.assertEqual(fresh[0], hits[encoder._cache_key("hello world")])
 
+    def test_large_missing_set_flushes_in_bounded_chunks(self):
+        # Regression: encoding the whole missing set in one model.encode call made CPU
+        # SDPA allocate O(n^2) attention at once (4.78 GB for 1951 texts on a 16 GB host,
+        # total loss on OOM). encode() must flush through put_many in <= FLUSH_CHUNK
+        # chunks so peak memory is bounded and completed chunks stay durable.
+        class SpyCache(ie.EmbeddingCache):
+            def __init__(self, path):
+                super().__init__(path)
+                self.put_sizes = []
+
+            def put_many(self, rows):
+                self.put_sizes.append(len(rows))
+                super().put_many(rows)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = SpyCache(Path(tmp) / "cache.db")
+            encoder = _fake_encoder(cache=cache)
+            texts = [f"text-{i}" for i in range(2 * ie.FLUSH_CHUNK + 2)]
+            vectors = encoder.encode(texts)
+            self.assertEqual(len(texts), len(vectors))
+            self.assertEqual([ie.FLUSH_CHUNK, ie.FLUSH_CHUNK, 2], cache.put_sizes)
+            # a fully cached re-encode must not recompute or rewrite
+            again = encoder.encode(texts)
+            self.assertEqual(vectors, again)
+            self.assertEqual([ie.FLUSH_CHUNK, ie.FLUSH_CHUNK, 2], cache.put_sizes)
+
     def test_cache_fingerprint_stable_and_sensitive(self):
         encoder = _fake_encoder()
         self.assertEqual(

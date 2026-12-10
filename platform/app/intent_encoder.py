@@ -37,6 +37,12 @@ INTENT_INPUT_VERSION = "intent-text:v1"
 # Encode configuration version: sentence-transformers dense encode,
 # L2-normalized float32 output. Bump when encode semantics change.
 ENCODE_CONFIG_VERSION = "st-dense-l2:v1"
+# Cache-flush chunk for encode(): the missing set is encoded and persisted in
+# chunks of this many texts. Measured on this repo's 2-day opencode repro: one
+# model.encode call over 1951 missing texts made CPU SDPA allocate 4.78 GB at
+# once and OOM-killed a 16 GB host, discarding every embedding. Chunked flush
+# caps peak memory and keeps completed chunks durable if a later chunk fails.
+FLUSH_CHUNK = 64
 
 _MISSING_DEPS_REMEDIATION = (
     "remediation: install the pinned offline wheelhouse (requirements.txt: "
@@ -229,12 +235,14 @@ class BgeM3IntentEncoder:
         hits = self._cache.get_many(keys)
         missing_positions = [i for i, key in enumerate(keys) if key not in hits]
         if missing_positions:
-            fresh = self._encode_batch([texts[i] for i in missing_positions])
-            self._cache.put_many(
-                {keys[i]: vector for i, vector in zip(missing_positions, fresh)}
-            )
-            for i, vector in zip(missing_positions, fresh):
-                hits[keys[i]] = vector
+            for start in range(0, len(missing_positions), FLUSH_CHUNK):
+                chunk = missing_positions[start:start + FLUSH_CHUNK]
+                fresh = self._encode_batch([texts[i] for i in chunk])
+                self._cache.put_many(
+                    {keys[i]: vector for i, vector in zip(chunk, fresh)}
+                )
+                for i, vector in zip(chunk, fresh):
+                    hits[keys[i]] = vector
         return [hits[key] for key in keys]
 
     def _encode_batch(self, texts: list[str]) -> list[list[float]]:

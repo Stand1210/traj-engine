@@ -1,6 +1,6 @@
 # 基准跑分报告 R5 - heavily corrupted telemetry
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `10ff75f849deddbe`｜代码 `56f9dfa3f147cc34`｜n=3000（可归簇 2980，覆盖率 0.993）｜冷启动 False｜墙钟 162.1s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `10ff75f849deddbe`｜代码 `f033fb947d1d9ec5`｜n=3000（可归簇 2980，覆盖率 0.993）｜冷启动 False｜墙钟 102.5s
 - 生成器真值：真实格子数 6｜异常率 0.1027｜异常类型 {"error": 14, "hallucinated_number": 31, "illegal_step": 21, "latency_spike": 60, "loop": 25, "missing_step": 30, "token_bloat": 53, "truncation": 38, "unfinished": 36}
 - 端到端时延分布 p50/p90/p99 = 1.99 / 60.01 / 137.03
 
@@ -112,5 +112,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 3.72, "cluster": 153.65, "baseline": 0.52, "detect": 1.63, "score": 0.23}
+- 计时 {"ingest_features": 2.26, "cluster": 97.76, "baseline": 0.28, "detect": 0.82, "score": 0.24}
 

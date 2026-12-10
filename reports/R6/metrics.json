@@ -189,7 +189,7 @@
     "purity_intent": 1.0,
     "purity_pattern": 0.9983193277310924
   },
-  "code_hash": "56f9dfa3f147cc34",
+  "code_hash": "f033fb947d1d9ec5",
   "cold_start": true,
   "data_quality": {
     "conf_downgrade_rate": 1.0,
@@ -541,12 +541,12 @@
   },
   "spec_hash": "6df7cb38491a91dd",
   "timings": {
-    "baseline": 0.20053815841674805,
-    "cluster": 175.02670311927795,
-    "detect": 0.3500368595123291,
-    "ingest_features": 0.9046061038970947,
-    "score": 0.03720664978027344
+    "baseline": 0.06406664848327637,
+    "cluster": 112.77146053314209,
+    "detect": 0.14834284782409668,
+    "ingest_features": 0.7342913150787354,
+    "score": 0.017384767532348633
   },
   "title": "cold start",
-  "wall_s": 176.7853786945343
+  "wall_s": 113.94922232627869
 }

@@ -77,6 +77,30 @@ def _param_hash(params):
     return json.dumps(params, sort_keys=True) if params is not None else "null"
 
 
+def _loop_runs(spans, exclude_kinds=frozenset()):
+    """Sizes of the sibling groups (3+ occurrences) that make up loop signal.
+
+    `exclude_kinds` is the ontology-declared loop_grouping policy (detect.l4_contract):
+    some agents emit framework-conversational spans (e.g. one llm turn per generation,
+    one process span per user turn) whose same-action siblings are normal dialogue
+    structure, not step re-execution. The default excludes nothing, which is the
+    bench_v1 semantics: its loop ground truth is built from exactly this grouping,
+    including parameterless guard-step repetitions.
+    """
+    groups = {}
+    for s in spans:
+        if s.get("kind") in exclude_kinds:
+            continue
+        key = (s.get("parent_id"), s.get("action"), _param_hash(s.get("tool_params")))
+        groups[key] = groups.get(key, 0) + 1
+    return [v for v in groups.values() if v >= 3]
+
+
+def loop_count_for(spans, exclude_kinds=frozenset()):
+    loop_runs = _loop_runs(spans, exclude_kinds)
+    return max([v - 2 for v in loop_runs] or [0])
+
+
 def _quant(sorted_vals, q):
     if not sorted_vals:
         return None
@@ -333,11 +357,7 @@ def extract(trace, ontology):
     # Loop = the same step repeated with the same normalised parameters, among siblings.
     # Grouping by (parent, action, param-hash) is what separates a runaway loop from a
     # legitimate retry: a retry is one extra sibling (2 occurrences), a loop is 3+.
-    groups = {}
-    for s in spans:
-        key = (s.get("parent_id"), s.get("action"), _param_hash(s.get("tool_params")))
-        groups[key] = groups.get(key, 0) + 1
-    loop_runs = [v for v in groups.values() if v >= 3]
+    loop_runs = _loop_runs(spans)
     loop_count = max([v - 2 for v in loop_runs] or [0])
 
     answer = ""

@@ -246,7 +246,7 @@
     "purity_intent": 0.9339268978444236,
     "purity_pattern": 0.9967197750702905
   },
-  "code_hash": "56f9dfa3f147cc34",
+  "code_hash": "f033fb947d1d9ec5",
   "cold_start": false,
   "data_quality": {
     "conf_downgrade_rate": 1.0,
@@ -637,12 +637,12 @@
   },
   "spec_hash": "2d9e23adcdd4eb4e",
   "timings": {
-    "baseline": 0.30895113945007324,
-    "cluster": 192.013436794281,
-    "detect": 1.3047778606414795,
-    "ingest_features": 3.4785122871398926,
-    "score": 0.13996362686157227
+    "baseline": 0.4443223476409912,
+    "cluster": 121.29431462287903,
+    "detect": 1.1681835651397705,
+    "ingest_features": 2.6382346153259277,
+    "score": 0.15170645713806152
   },
   "title": "heavy overlap + intent ambiguity",
-  "wall_s": 198.96531867980957
+  "wall_s": 127.06021070480347
 }

@@ -234,8 +234,10 @@ v2 端点**最多延迟 15 分钟**；② 游标分页**可能返回空页而 `m
   `ValueError`）· `validators[].kind` 在白名单内且**不得含生成式判官**（锁定项）·
   Tier 1 只有 `forbidden_actions` 必填（漏填 = **漏报**，安全侧）·
   **`required_steps` 已从租户契约删除**（失败方向危险：漏一条合法路径 = 大规模误报，
-  见 `LIFECYCLE.md` §2.3/§2.4）· `validators` 只暴露 `number_traceable.min_ratio` 一个旋钮
-  （`min_chars`/`max_hits` 内核零引用，不得渲染成可填项）·
+  见 `LIFECYCLE.md` §2.3/§2.4）· `validators` 暴露三个被消费的旋钮：
+  `number_traceable.min_ratio` / `number_traceable.floor` / `loop_grouping.exclude_kinds`
+  （`min_chars`/`max_hits` 内核零引用，不得渲染成可填项；语义与缺省后果见
+  `DESIGN.md` §7.17）·
   ~~`pattern_count` 走「**平台提案 → 业务确认**」，不是填空~~
   **★已作废（2026-11-11）：`pattern_count` 整个字段删除**，cap 降为 L2 平台常量
   `PATTERN_CAP_NDEC_DEFAULT = 3`（→ cap 5）。依据：`platform/asymexp.py` 的完整 cap 曲线

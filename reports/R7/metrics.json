@@ -246,7 +246,7 @@
     "purity_intent": 1.0,
     "purity_pattern": 0.9989909182643795
   },
-  "code_hash": "56f9dfa3f147cc34",
+  "code_hash": "f033fb947d1d9ec5",
   "cold_start": false,
   "data_quality": {
     "conf_downgrade_rate": 1.0,
@@ -656,12 +656,12 @@
   },
   "spec_hash": "1bd79369786bde6f",
   "timings": {
-    "baseline": 0.6340835094451904,
-    "cluster": 142.58014750480652,
-    "detect": 2.3065741062164307,
-    "ingest_features": 7.141979217529297,
-    "score": 0.24364280700683594
+    "baseline": 0.5063159465789795,
+    "cluster": 131.83312010765076,
+    "detect": 1.4938452243804932,
+    "ingest_features": 3.411175489425659,
+    "score": 0.19782519340515137
   },
   "title": "mid-stream drift x1.6",
-  "wall_s": 155.83277940750122
+  "wall_s": 139.1966414451599
 }

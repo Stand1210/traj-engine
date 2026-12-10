@@ -360,13 +360,49 @@ def _map_span(item: dict) -> dict:
         "tokens_completion": _usage_value(usage, ("output", "completion", "outputTokens")),
         "tokens_prompt": _usage_value(usage, ("input", "prompt", "inputTokens")),
         "tokens_system_prompt": _metadata_value(metadata, "tokens_system_prompt"),
-        "tool_name": _metadata_value(metadata, "tool_name"),
-        "tool_params": _metadata_value(metadata, "tool_params"),
+        "tool_name": _metadata_value(metadata, "tool_name") or _tool_name(item, metadata),
+        "tool_params": _tool_params(item, metadata),
         "ts_end": to_epoch(item.get("endTime")),
         "ts_start": to_epoch(item.get("startTime")),
         "ttft": item.get("timeToFirstToken"),
         "verifier": _metadata_value(metadata, "verifier"),
     }
+
+
+def _tool_name(item: dict, metadata: dict):
+    # Tool-identity fallback chain: the canonical metadata key is `tool_name`, but the
+    # opencode plugin reports the tool under metadata key `tool`, and older/simple
+    # integrations only set the observation name on TOOL observations. Absence degrades
+    # to None and is never fabricated here.
+    name = _metadata_value(metadata, "tool")
+    if name is not None:
+        return name
+    if str(item.get("type", "")).upper() == "TOOL":
+        return item.get("name")
+    return None
+
+
+def _tool_params(item: dict, metadata: dict):
+    # Parameter fallback: integrations that carry `tool_params` in metadata win. The
+    # opencode plugin instead passes the tool argument object as the TOOL observation's
+    # input, serialized as a JSON string; when input is (or parses to) a JSON object it
+    # is the params payload, otherwise identity cannot be established and None degrades
+    # explicitly. Non-TOOL observations (e.g. GENERATION prompts) are never reinterpreted.
+    params = _metadata_value(metadata, "tool_params")
+    if params is not None:
+        return params
+    if str(item.get("type", "")).upper() != "TOOL":
+        return None
+    candidate = item.get("input")
+    if isinstance(candidate, dict):
+        return candidate
+    if isinstance(candidate, str) and candidate.strip().startswith("{"):
+        try:
+            parsed = json.loads(candidate)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return None
 
 
 def _metadata(item: dict) -> dict:

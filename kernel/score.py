@@ -66,8 +66,9 @@ blind to ordering *within* the small anomaly classes: each is under 1.1% of traf
 truncation below hallucinated_number costs nothing measurable while reversing what a triage queue
 shows. Mean Spearman turned out to be a plateau (+0.9559..+0.9561) across the entire grid, i.e.
 the grid is really choosing the ordering, and this cell has the widest margin. GROUND_SAT = 2.0
-saturates the grounding channel at traceable_number_ratio = 0.5, exactly where TR_FLOOR hands over
-to the t0_result_broken veto, so the graded channel and the hard gate meet with neither a gap nor
+saturates the grounding channel at traceable_number_ratio = 0.5, exactly where the validator floor
+(historically the TR_FLOOR constant, now detect's default `floor` spec) hands over to the
+t0_result_broken veto, so the graded channel and the hard gate meet with neither a gap nor
 an overlap. The slice1 truncation multiplier is dropped: truncation is already that veto and
 already depresses traceable_number_ratio (0.637 on the class), and multiplying on top is what
 caused the inversion. sat_g 2.5 ties on margin but saturates at 0.4 and would overlap the veto
@@ -492,10 +493,11 @@ GATES = {"guard_violation": 0.15, "t0_result_broken": 0.25, "t1_unfinished": 0.2
 GRADE_ABS = (("A", 90.0), ("B", 75.0), ("C", 60.0))
 ERR_SAT = 0.30
 LOOP_SAT = 3.0
-TR_FLOOR = 0.5
 # Saturating gain on the *untraceable* fraction of the answer's numbers. 2.0 exhausts the
-# grounding channel at traceable_number_ratio = 0.5, which is TR_FLOOR: below that the
-# t0_result_broken veto governs, so the graded channel and the hard gate meet exactly.
+# grounding channel at traceable_number_ratio = 0.5, which is the number_traceable validator's
+# default `floor` (detect.TR_FLOOR), threaded here via struct["traceable_floor"]: below that the
+# t0_result_broken veto governs, so the graded channel and the hard gate meet exactly. An
+# ontology without a number_traceable validator carries floor=None and the veto stays off.
 GROUND_SAT = 2.0
 # Outcome channels. Absent channels are dropped and these renormalised -- never replaced by a
 # constant, which is the defect that cost slice1 half its rank fidelity. See the docstring.
@@ -599,7 +601,13 @@ def score_one(feats, assign, det, art, ontology, cold_start=False, drift_suspect
     drift_max = feats.get("goal_drift_max")
     illegal = 1.0 if ill_raw else 0.0
     unfinished = unf_raw or 0.0
-    loop = feats.get("loop_count") or 0
+    # Effective loop count: detect.l4_contract threads the ontology loop_grouping
+    # policy (excluded kinds) through struct; when no policy is declared it equals the
+    # raw feature, which keeps the bench_v1 semantics. det may be absent (cold-start
+    # scoring), in which case the raw feature stands.
+    loop = struct.get("loop_count")
+    if loop is None:
+        loop = feats.get("loop_count") or 0
     # Attribution gate. An errored step is already charged by error_ratio in O and in R, and a
     # truncated step already fires the t0_result_broken veto, so P stays silent on exactly those
     # traces instead of booking the same evidence a third time. Measured cost on the low-P side:
@@ -679,7 +687,8 @@ def score_one(feats, assign, det, art, ontology, cold_start=False, drift_suspect
         gates["guard_violation"] = GATES["guard_violation"]
     if illegal > 0:
         gates["forbidden_action"] = GATES["forbidden_action"]
-    if (tr is not None and tr < TR_FLOOR) or trunc > 0:
+    tr_floor = struct.get("traceable_floor")
+    if (tr is not None and tr_floor is not None and tr < tr_floor) or trunc > 0:
         gates["t0_result_broken"] = GATES["t0_result_broken"]
     elif struct.get("traceable_viol"):
         # the ontology validator is breached but the answer is still mostly grounded:

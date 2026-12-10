@@ -133,7 +133,7 @@
 | 字段 | 直观是什么 | 缺省会怎样 |
 |---|---|---|
 | **`forbidden_actions`**（Tier 1 唯一必填） | **红线清单** ——「这些动作一次都不许出现」，如 `commit_change_without_peer_review`、`purge_logs`。正向义务也能写成红线：「变更必须经同行评审」= 把「未经评审就提交」列进红线 | 留空 = 关闭规范性判据。**漏填一条只会漏报（安全侧），不会误报** —— 这正是它被选为唯一必填项的原因（§2.3） |
-| `validators`（可选） | **其实只是一个数**：「答案里的数字，必须有多大比例能追溯到检索到的来源」。默认 `min_ratio=1.0` = 每个数字都要有出处；低于阈值 → 硬性违规 | 用默认值 1.0。⚠ `ontology/base.py:69,71` 还声明了 `max_hits`/`min_chars`，但**内核根本不读**（`kernel/detect.py:371` 只 dispatch `number_traceable`）⟹ **UI 上不该出现这两个填写项** |
+| `validators`（可选） | 三个被消费的旋钮（§7.17）：① `number_traceable`「答案里的数字必须有多大比例能追溯到检索到的来源」——`min_ratio`（默认 `1.0`）是硬性违规阈值，`floor`（默认 `0.5`）是 t0_result_broken 否决门门槛；② `loop_grouping`「哪些 span kind 不参与 runaway loop 分组」——`exclude_kinds` 分号分隔（如 `llm;process`），给每个 assistant message 挂多个 LLM 子 span 的框架（opencode 类）清误报用 | 两个旋钮都可缺省：不声明 `number_traceable` ⟹ 溯源判据与 t0 门**整体不生效**（tier0 零约束）；不声明 `loop_grouping` ⟹ 不排除任何 kind（= bench 语义）。⚠ `ontology/base.py:69,71` 还声明了 `max_hits`/`min_chars`，但**内核根本不读** ⟹ **UI 上不该出现这两个填写项** |
 | ~~`pattern_count`~~ | **★已删除（2026-11-11）**。原设计：一个整数「你的 agent 大概有几种做法」，由平台提案、业务点头 | **不再由业务方填写。** cap 机制本身**保留**（§2.4 实测证明 cap 8 不免费），但改为 **L2 平台常量** `PATTERN_CAP_NDEC_DEFAULT = 3` → cap 5，**与已发表 8 份 scorecard 完全同配置**，`code_hash` 不变。删除的六条理由见 `DESIGN.md` §7.6 |
 
 **Tier 0 = 业务方一个字段都不填**：平台合成 `id` + `version` + `unit_price:{prompt:0,completion:0}`。

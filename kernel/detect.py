@@ -65,6 +65,7 @@ import math
 
 from kernel import baseline as bl
 from kernel import binding as BD
+from kernel import features as FEAT
 
 Z_TRIGGER = 3.5
 Z_SAT = 10.0
@@ -97,6 +98,11 @@ TIER_BANDS = {0: (0.00, 0.40), 1: (0.40, 0.75), 2: (0.75, 1.00)}
 MISSING_HARD = 0.50
 LOOP_HARD = 2
 DEFAULT_MIN_RATIO = 1.0
+# Default traceability floor for the number_traceable validator's optional `floor` spec key.
+# An ontology that declares no number_traceable validator opts out of BOTH the graded
+# traceable_viol and the scorer's t0_result_broken veto (tier0 zero-constraint semantics):
+# without a declared contract there is nothing to breach.
+TR_FLOOR = 0.5
 
 _CONF_PENALTY = (("usage_estimated", 0.85), ("ts_repaired", 0.85), ("orphan_rebuilt", 0.92))
 _SPAN_MODE = {"latency_total": "latency", "tokens_total": "usage", "cost_total": "usage",
@@ -362,20 +368,34 @@ def l4_contract(feats, art, cell, ontology, binding):
             unrecovered.append(s.get("span_id"))
     err_dev = min(1.0, len(unrecovered) / 2.0) if unrecovered else 0.0
 
+    # loop_grouping policy (optional ontology knob): exclude framework-conversational
+    # span kinds from loop grouping. Default (undeclared) keeps the raw feature value,
+    # which is the bench_v1 semantics — guard-step repetitions with no tool_params are
+    # genuine loop signal there and must keep counting.
+    loop_exclude = frozenset()
+    for v in _validators(ontology):
+        if v["kind"] == "loop_grouping":
+            loop_exclude = frozenset(
+                k.strip() for k in str(v["spec"].get("exclude_kinds", "")).split(";")
+                if k.strip())
     loop = feats.get("loop_count") or 0
+    if loop_exclude:
+        loop = FEAT.loop_count_for(feats.get("spans") or [], loop_exclude)
     loop_rule = min(1.0, loop / 4.0) if loop >= LOOP_HARD else 0.0
 
     tr = feats.get("traceable_number_ratio")
     min_ratio = DEFAULT_MIN_RATIO
+    floor = None
     for v in _validators(ontology):
         if v["kind"] == "number_traceable":
             min_ratio = float(v["spec"].get("min_ratio", DEFAULT_MIN_RATIO))
+            floor = float(v["spec"].get("floor", TR_FLOOR))
     traceable_viol = 0.0
     untraceable = 0
     if tr is not None:
         n_ans = feats.get("answer_number_count") or 0
         untraceable = int(round(n_ans * (1.0 - tr)))
-        if tr < min_ratio - 1e-9:
+        if floor is not None and tr < min_ratio - 1e-9:
             traceable_viol = min(1.0, (min_ratio - tr) / max(min_ratio, 1e-9) + 0.4)
 
     # `unfulfilled` is categorical for the same reason `missing_declared` is, and is strictly
@@ -409,8 +429,10 @@ def l4_contract(feats, art, cell, ontology, binding):
             "illegal": illegal, "illegal_actions": illegal_actions,
             "unfinished": unfinished, "terminal": term, "truncated": truncated,
             "unrecovered_errors": unrecovered, "loop_rule": loop_rule,
+            "loop_count": loop, "loop_exclude_kinds": sorted(loop_exclude),
             "traceable_viol": traceable_viol, "untraceable_numbers": untraceable,
-            "min_ratio": min_ratio, "dev": dev, "hard": hard}
+            "min_ratio": min_ratio, "traceable_floor": floor,
+            "dev": dev, "hard": hard}
 
 
 def l3_span(feats, art, cell, ln_sat):
@@ -564,7 +586,7 @@ def detect_all(features, assigns, art, ontology, binding=None, bh_alpha=BH_ALPHA
                  {"expected_terminal": struct["terminal"]}),
                 ("truncated_generation", struct["truncated"] > 0, {}),
                 ("runaway_loop", struct["loop_rule"] > 0,
-                 {"loop_count": f.get("loop_count")}),
+                 {"loop_count": struct["loop_count"]}),
                 ("unrecovered_error", struct["unrecovered_errors"],
                  {"span_id": (struct["unrecovered_errors"] or [None])[0],
                   "count": len(struct["unrecovered_errors"])}),

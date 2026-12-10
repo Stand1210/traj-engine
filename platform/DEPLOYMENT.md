@@ -708,6 +708,28 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   `estimatedTrainingSeconds=7199.8`（预算 7200s）。algorithm 实测
   982s 远低于估算，因训练样本含会话保持克隆、embedding 缓存命中率
   高（唯一 intent 文本约 4000 条），属保守方向偏差。
+- **opencode 高告警率修复验收（2026-12-09，F1/F2/F3/F4，决策与拒案见
+  `DESIGN.md` §7.17）**：
+  - kernel 变更（`features.loop_count_for` + `loop_grouping` 本体旋钮、
+    `number_traceable.floor` + 未声明即整体不生效、score 经 struct 消费生效值）：
+    bench 8/8 regime ALL-PASS，且 `metrics.json`（除 `code_hash`/`wall_s`/
+    `timings`）与 `scores.jsonl` 对已提交 `reports/` **逐字节一致**
+    （复核跑 `--out platform/var/bench_verify_final`）。kernel `code_hash`
+    随本轮提交轮换，`ontology/base.py` 的 ontA/ontB 未改动（不带 floor、
+    不声明 loop_grouping ⟹ 取缺省 = 旧行为）。
+  - 平台变更（`langfuse_source` tool_name/tool_params 回退链、
+    `intent_encoder` `FLUSH_CHUNK=64` 分块落盘）：`test_langfuse_source`
+    22/22、`test_intent_encoder` 23/23 OK；无 schema 变更、无新增三方件。
+  - 复现验证（内网 opencode 2 天导出，业务本体 v2：
+    `number_traceable min_ratio=0.25,floor=0.2` +
+    `loop_grouping exclude_kinds=llm;process`）：Day2 1748 条告警率
+    89.3% → 31.3%，loop_runaway 门 237 → 0；R2 14.5 min + R1 8.7 min
+    （embedding 缓存热）。剩余告警构成与继续压降的待决项见 §7.17 末段。
+  - **终态复测（2026-12-09 第二轮，业务本体 v3：移除 `number_traceable`、
+    仅保留 `loop_grouping exclude_kinds=llm;process`）**：Day2 1748 条告警率
+    **18.5%**（324 条），硬门只剩 t1_unfinished=44，t0/t2 与溯源规则证据清零，
+    tr 降级为纯统计指标；R2 16.2 min + R1 9.2 min。证明「移除 number_traceable
+    只改业务本体 YAML、零代码」且内网预期告警率 ~87% → ~18.5%。
 
 ## 4. M6.0 生产交付与验收闭环
 

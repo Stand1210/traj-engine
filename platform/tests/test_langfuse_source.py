@@ -80,6 +80,108 @@ class LangfuseTraceSourceTest(unittest.TestCase):
         self.assertEqual("tool", trace["spans"][1]["kind"])
         self.assertEqual({"ne_id": "NE-1"}, trace["spans"][1]["tool_params"])
 
+    def test_opencode_tool_span_maps_tool_key_and_input_dict(self):
+        # opencode plugin shape: tool identity lives under metadata key `tool` and the
+        # argument object is the TOOL observation's `input`.
+        child = observation(
+            "obs-2",
+            parentObservationId="obs-1",
+            isRootObservation=False,
+            type="TOOL",
+            name="bash",
+            input={"command": "ls -la"},
+            metadata={"tool": "bash"},
+        )
+        pages = [{"data": [observation("obs-1"), child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        trace = next(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual("bash", trace["spans"][1]["tool_name"])
+        self.assertEqual({"command": "ls -la"}, trace["spans"][1]["tool_params"])
+
+    def test_opencode_tool_input_json_string_maps_to_params(self):
+        # Langfuse API v2 / exports serialize observation input as a JSON string.
+        child = observation(
+            "obs-2",
+            parentObservationId="obs-1",
+            isRootObservation=False,
+            type="TOOL",
+            name="bash",
+            input='{"command": "ls -la"}',
+            metadata={"tool": "bash"},
+        )
+        pages = [{"data": [observation("obs-1"), child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        trace = next(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual({"command": "ls -la"}, trace["spans"][1]["tool_params"])
+
+    def test_tool_params_degrades_on_non_object_input(self):
+        child = observation(
+            "obs-2",
+            parentObservationId="obs-1",
+            isRootObservation=False,
+            type="TOOL",
+            name="bash",
+            input="plain prompt text",
+            metadata={"tool": "bash"},
+        )
+        pages = [{"data": [observation("obs-1"), child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        trace = next(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual("bash", trace["spans"][1]["tool_name"])
+        self.assertIsNone(trace["spans"][1]["tool_params"])
+
+    def test_tool_name_falls_back_to_observation_name(self):
+        child = observation(
+            "obs-2",
+            parentObservationId="obs-1",
+            isRootObservation=False,
+            type="TOOL",
+            name="read_file",
+        )
+        pages = [{"data": [observation("obs-1"), child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        trace = next(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual("read_file", trace["spans"][1]["tool_name"])
+        self.assertIsNone(trace["spans"][1]["tool_params"])
+
+    def test_tool_params_not_mapped_for_non_tool_observation(self):
+        child = observation(
+            "obs-2",
+            parentObservationId="obs-1",
+            isRootObservation=False,
+            type="GENERATION",
+            name="opencode.generation",
+            input={"prompt": "not tool params"},
+            metadata={"tool": "llm_call"},
+        )
+        pages = [{"data": [observation("obs-1"), child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        trace = next(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual("llm_call", trace["spans"][1]["tool_name"])
+        self.assertIsNone(trace["spans"][1]["tool_params"])
+
+    def test_metadata_tool_params_win_over_input_dict(self):
+        child = observation(
+            "obs-2",
+            parentObservationId="obs-1",
+            isRootObservation=False,
+            type="TOOL",
+            name="api_call",
+            input={"command": "from-input"},
+            metadata={"tool_name": "nbi.alarm_list", "tool_params": '{"ne_id": "NE-1"}'},
+        )
+        pages = [{"data": [observation("obs-1"), child], "meta": {"cursor": None}}]
+        source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
+        trace = next(source.list_traces({"start": "2026-01-01T00:00:00Z", "end": "2026-01-03T00:00:00Z"}, {}))
+
+        self.assertEqual("nbi.alarm_list", trace["spans"][1]["tool_name"])
+        self.assertEqual({"ne_id": "NE-1"}, trace["spans"][1]["tool_params"])
+
     def test_missing_fields_are_not_fabricated(self):
         pages = [{"data": [observation("obs-1")], "meta": {"cursor": None}}]
         source = LangfuseTraceSource("https://langfuse.example", "pk", "sk", transport=FakeTransport(pages))
@@ -90,6 +192,8 @@ class LangfuseTraceSourceTest(unittest.TestCase):
         self.assertIsNone(trace["spans"][0]["tokens_system_prompt"])
         self.assertIsNone(trace["spans"][0]["agent"])
         self.assertIsNone(trace["spans"][0]["operation"])
+        self.assertIsNone(trace["spans"][0]["tool_name"])
+        self.assertIsNone(trace["spans"][0]["tool_params"])
 
     def test_agent_operation_map_from_metadata_when_present(self):
         pages = [{"data": [observation("obs-1", metadata={"agent": "router", "operation": "dispatch"})],

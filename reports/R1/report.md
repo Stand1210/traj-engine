@@ -1,6 +1,6 @@
 # 基准跑分报告 R1 - bimodal main path
 
-- 流水线版本 `slice6-v0.6.0`｜数据集 `007a872125bac9bb`｜代码 `56f9dfa3f147cc34`｜n=4000（可归簇 3639，覆盖率 0.910）｜冷启动 False｜墙钟 167.5s
+- 流水线版本 `slice6-v0.6.0`｜数据集 `007a872125bac9bb`｜代码 `f033fb947d1d9ec5`｜n=4000（可归簇 3639，覆盖率 0.910）｜冷启动 False｜墙钟 107.5s
 - 生成器真值：真实格子数 6｜异常率 0.0755｜异常类型 {"error": 16, "hallucinated_number": 54, "illegal_step": 20, "latency_spike": 43, "loop": 29, "missing_step": 33, "token_bloat": 42, "truncation": 40, "unfinished": 25}
 - 端到端时延分布 p50/p90/p99 = 2.00 / 55.61 / 118.03
 
@@ -111,5 +111,5 @@
 
 **总体：全部通过**
 
-- 计时 {"ingest_features": 8.4, "cluster": 153.23, "baseline": 0.46, "detect": 2.25, "score": 0.3}
+- 计时 {"ingest_features": 3.78, "cluster": 100.3, "baseline": 0.31, "detect": 1.2, "score": 0.15}
 

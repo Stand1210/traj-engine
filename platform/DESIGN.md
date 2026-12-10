@@ -264,7 +264,7 @@ L1 与 L2 **必须是两个文件**：变更节奏与责任人不同。混在一
 | `id` · `version` | ✗（bench 用） | **Tier 0** | **平台合成** | 注册标识；发布即不可变，入 `spec_hash` |
 | `unit_price` | ✓ ingest（**硬索引**，缺失即 `KeyError`） | **Tier 0** | **平台合成 0 值**；业务方有采购价则覆盖 | 只在 `span.cost is None` 时兜底（`ingest.py:92`）。全 0 且 Langfuse 也无 `totalCost` ⟹ **C 维退化成常数**，预检必须报「C 维不可用」，**不得静默给成本满分** |
 | `forbidden_actions` | ✓ detect（`:283`） | **Tier 1 · 唯一必填** | **业务专家（红线）** | 漏填 = **漏报**（安全侧）。ontB 的 `commit_change_without_peer_review` 就是「变更须同行评审」的红线表达 ⟹ 正向义务可写成负向红线 |
-| `validators` | ✓ detect（`:216/:370`） | 可选 | 业务专家 | **实测只是一个浮点**：`detect.py:371` 仅 dispatch `kind=="number_traceable"` 读 `spec.min_ratio`（默认 `DEFAULT_MIN_RATIO=1.0`）。`ontology/base.py:69,71` 声明的 `max_hits`/`min_chars` **内核零引用** ⟹ UI 不得渲染成可填项 |
+| `validators` | ✓ detect（`:216/:370` 及 loop 策略） | 可选 | 业务专家 | 被消费的旋钮（§7.17）：`number_traceable` 读 `spec.min_ratio`（默认 `1.0`）与 `spec.floor`（默认 `0.5`，t0 门门槛；**未声明该 validator ⟹ traceable_viol 与 t0 门整体不生效**，tier0 零约束）；`loop_grouping` 读 `spec.exclude_kinds`（分号分隔的 kind 列表，默认不排除 = bench 语义）。`ontology/base.py:69,71` 声明的 `max_hits`/`min_chars` **内核零引用** ⟹ UI 不得渲染成可填项 |
 | ~~`pattern_count`~~ | ✗（**从未接线**） | **删除**（2026-11-11，用户质疑后实测否决） | — | 原拟替代 `required_steps` 喂 `cluster_views(n_declared_patterns=...)` → `cluster.py:794-795` `kmax_pat=min(8, n_dec+2)`。**否决依据与完整实测见 §7.3 / §7.4 / §7.6**：① 饱和（`n ≥ 6` 与不填完全等价）② 唯一可达的信息性设置全是**向下**收，而向下正是**唯一能打破已发表门禁**的方向 ③ 属建模超参不属业务判断，违反已定的 L1/L2 分层 ④「平台提案→业务确认」是装饰性的（提案本身已是答案）。**cap 机制保留**，改为 **L2 平台常量** `PATTERN_CAP_NDEC_DEFAULT = 3`（→ cap 5），**零内核改动、业务方零填写** |
 | `slo_anchors` | ✓ baseline（`:347`） | 可选 | 业务专家 | **两个出厂本体本来就是 `{}`** ⟹ 已发表的全部 8 档、五维均值 +0.921022 就是在**零 SLO 声明**下跑出的。键集须 ⊆ `{L, latency_total, C, cost_total, tokens_total}` |
 | `models` | ✓ features（`:405`） | 可选 | 业务方 | 可从 trace 的 `model` 取值自动兜底；缺省 ⟹ `mult={}` |
@@ -307,8 +307,9 @@ L0 必须 gitignored（仓库是公开的，见 §1.2）。
   由平台在接入预检时**从观测值自动收集候选域**（与 `name` 词表同一趟扫描，**零额外 API 调用**）。
   **诚实的代价**：自动收集的域是**流行度估计，不是契约** —— 与 `binding.py:102-104`
   对 declared / learned 的区分同理。所以生产上 `arg_valid` 降级为「偏离观测域」而非「违反声明域」；
-  需要契约级判定的租户走 **L1 `validators`** 这条已实现的路（当前只有
-  `number_traceable.min_ratio` 一个旋钮被消费）。
+  需要契约级判定的租户走 **L1 `validators`** 这条已实现的路（被消费的旋钮：
+  `number_traceable.min_ratio` / `number_traceable.floor` / `loop_grouping.exclude_kinds`，
+  见 §7.17）。
   `kind_map` / `root_action` / `tool_catalog` / `param_keys` 维持 L2 不变。
 - **(c) `ontology_id` 至今仍无任何校验。** 它写在每条 trace 上
   （`bench/generate.py:1270`、契约 `contracts/schemas.md:48`），但 `kernel/`、`bench/invariants.py`、
@@ -1643,6 +1644,110 @@ n=200..30000，大档位用会话保持克隆扩量）**：
 `--encoder none --sizes 40 80 --reps 1` 产出合法报告 schema。
 `BgeM3IntentEncoder.replace_cache()` 为校准专用公开方法，生产路径不
 调用。
+
+---
+
+### 7.17 ★★决策：opencode 高告警率修复四件套——F1 适配器映射 / F2 loop_grouping
+本体旋钮 / F3 traceable floor 本体化 / F4 编码器分块落盘（2026-12-09，用户批准）
+
+**背景**：内网 2 天 opencode 数据告警率 87.1%；本地复现 89.3%
+（`platform/var/repro_2days/`，Day1 1951 条 R2 训练 + Day2 1748 条 R1 检测，
+bge-m3 + tier0 本体）。门组合普查（无截断）：t2_untraceable 661、t0_result_broken
+381、loop 237、unfinished 44；按 severity 取主因：untraceable 840、runaway 651。
+
+**根因（三条独立缺陷 + 一条平台缺陷）**：
+
+1. **映射缺陷（平台层）**：opencode 插件把工具名报在 metadata 键 `tool`（不是
+   `tool_name`），参数对象放在 TOOL 观测的 `input`（导出/ API v2 序列化为 JSON
+   **字符串**）。旧 `_map_span` 只认 `tool_name`/`tool_params` 两个 metadata 键
+   ⟹ 55665 个 tool span 的身份字段覆盖率 **0%**，kernel 侧 `tool_params=None`
+   又使 loop 分组退化为 (parent, action)。
+2. **loop 误报（kernel 语义与 opencode 形态冲突）**：opencode 每个 assistant
+   message 下挂多个 `opencode.generation`（llm kind）子 span，同 parent 同
+   action ≥4 个即达 runaway 阈值（实测单 parent 下最多 53 个，全部为正常多轮
+   对话）。而 bench_v1 的 loop 真值恰有两种依赖形态：R1 的**无参 guard 重复**
+   （`verify` ×4–6，loop 真值靠 `"null"` 参数哈希分组）和 R8 的 **llm 工作流步骤
+   重复**（`correlate_events` ×4–6）。⟹ 任何无条件 kernel 侧排除都会灭掉一边，
+   两轮实测对比：排除「`tool_params=None` 的 span」→ R1 loop recall 1.0→0.857；
+   排除「llm kind」→ R8 loop recall 1.0→0.81。
+3. **traceability 强门槛（kernel 语义与业务形态冲突）**：`number_traceable`
+   validator 隐式默认 `min_ratio=1.0`；更严重的是 scorer 的 t0_result_broken
+   门硬编码 `TR_FLOOR=0.5`、**无视本体 validators**——业务即使声明弱阈值也逃不掉
+   t0 否决。而代码评审类答案的数字来自 LLM 对 diff 内容的理解（diff 流经 llm
+   span 的 input），kernel 的溯源池只收 tool/retrieval 的 **output** ⟹ tr 中位
+   仅 0.1~0.2，100% 轨迹低于旧 0.5 门槛。
+4. **R2 OOM（平台层）**：`encode()` 把一次 run 全部 cache-missing 文本塞进单个
+   `model.encode`；CPU SDPA 对 1951 条一次性申请 4.78 GB，16 GB 机器 OOM，
+   5.5 小时预热全丢（`run-a78153b1b9044a05` 失败记录）。
+
+**修复**：
+
+- **F1** `platform/app/langfuse_source.py::_map_span`：`tool_name` 回退链
+  metadata `tool_name` → metadata `tool` →（type=TOOL 时）观测 `name`；
+  `tool_params` 在 metadata 缺失且 type=TOOL 且 input 为 JSON 对象（dict 或可解析
+  的 object 字符串）时取 input，否则显式降解 None（非 TOOL 观测的 input 永不被
+   reinterpret 为参数；不满足「不捏造缺失字段」红线的方向全部拒绝）。
+- **F2** `kernel/features.py::loop_count_for(spans, exclude_kinds=frozenset())`
+  （extract 默认不排除，语义不变）+ `detect.l4_contract` 新增本体旋钮
+  `loop_grouping` validator（spec `exclude_kinds=llm;process`，分号分隔）：
+  声明时按策略重算 loop，经 struct 增传 `loop_count`/`loop_exclude_kinds`，
+  score 一律改用 struct 生效值。默认（未声明）= 旧行为。
+- **F3** `number_traceable` validator spec 增 `floor=`（缺省 `TR_FLOOR=0.5`）；
+  **本体未声明该 validator 时 traceable_viol 与 t0 门均不生效**（tier0 零约束
+  语义：无声明契约即无违约）；floor 经 struct 传值，score 不再持有硬编码门槛。
+- **F4** `intent_encoder.encode()` 按 `FLUSH_CHUNK=64` 分块 encode + `put_many`
+  增量落盘：峰值内存有界，后续块失败不丢已完成块。
+
+**bench 字节门禁（kernel 改动红线）**：8/8 regime ALL-PASS 且
+`metrics.json`（除 `code_hash`/`wall_s`/`timings`）与 `scores.jsonl` 和已提交
+`reports/` **逐字节一致**（第三轮复核跑
+`--out platform/var/bench_verify_final`）。bench ontA/ontB 声明
+number_traceable 且不带 floor（取缺省 0.5 = 旧硬编码值）、不声明 loop_grouping
+（取默认不排除）⟹ 零漂移。
+
+**复现验证**（业务 YAML：v2，`number_traceable min_ratio=0.25,floor=0.2` +
+`loop_grouping exclude_kinds=llm;process`；R2 14.5 min + R1 8.7 min）：
+
+| 指标 | 修复前 | 修复后 |
+|---|---|---|
+| 告警率（Day2 1748 条） | 89.3% | **31.3%**（547 条，abstain 88） |
+| loop_runaway 门 | 237 | **0** |
+| t0_result_broken | 381 | 203 |
+| t2_untraceable_number | 661 | 29 |
+| t1_unfinished | 44 | 44 |
+| 主因 Top3 | untraceable 840 / runaway 651 | untraceable 230 / bash:dur 208 / unfinished 47 |
+
+tool_name/tool_params 覆盖率 0% → 100%（55665/55665、55664/55665，唯一例外
+显式 None）。F1 新增 6 个平台测试（opencode 形态 / JSON 字符串 input / 非对象
+input 降解 / metadata 优先级 / 非 TOOL 不受影响 / 缺失仍 None）；F4 新增分块
+落盘回归测试。平台全量 unittest 通过。
+
+**剩余告警定性（抽样）与终态复测（2026-12-09 第二轮，用户选定）**：
+
+- **t0/t2 溯源类 232 条（13.3%）**：答案数字在 tool 输出中找不到出处。根因是
+  方法论边界：评审答案的数字源于 diff 内容（llm input 侧），kernel 溯源池只收
+  tool/retrieval output。v2（min_ratio=0.25,floor=0.2）下这类告警一个都压不掉
+  ——**声明了该 validator 就必然结构性误报**。
+- **终态 = 业务本体 v3 移除 `number_traceable`**（只改 YAML、零代码，F3 的
+  「未声明即不生效」语义直接兑现）：复现实测告警率 31.3% → **18.5%**（324/1748），
+  硬门只剩 t1_unfinished=44，溯源规则证据清零；`traceable_number_ratio` 降级为
+  纯统计指标（L1/L2 与 O 维 graded 通道仍在，弱信号保留在分数中、不再驱动告警）。
+- **bash:dur 209 条（12.0%，终态主因）**：长时 bash span 的统计离群（构建/分析
+  脚本分钟级属正常），弱信号类，保留。
+- **unfinished 44~45 条（2.5%）**：会话无显式终止步骤 + missing_field_ratio 极高
+  （z≈50，插件字段缺失），保留观察。
+
+**被拒方案（全部实测否决）**：
+
+- F2 初版「无条件跳过 `tool_params=None` 的 span」：R1 的 guard loop 真值全灭
+  （recall 1.0→0.857），且 2138/4000 条 R1 记录的 S 漂移。
+- F2 二版「无条件排除 llm kind」：R8 的 `correlate_events` loop 真值全灭
+  （recall 1.0→0.81）。
+- score 直接读 ontology 取 floor：破坏「score 只经 struct 消费契约」的分层
+  （与 `unfinished` 等既有通道一致的做法是 struct 传值）。
+- t0 门保留硬编码 `TR_FLOOR`：validators 对该门形同虚设，业务校准无效。
+- 在适配器把 llm input 回填为 tool_params：违反「不捏造缺失字段」红线，且
+  opencode 的 llm 观测 input 是提示词不是参数。
 
 ---
 
