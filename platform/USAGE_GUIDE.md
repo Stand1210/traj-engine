@@ -318,6 +318,36 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
      剩余主因 bash:dur / unfinished 等统计离群类。
   - 标定过程留档（复现三级跳 89.3% → 31.3% → 18.5%，中间档
     `min_ratio=0.25,floor=0.2` + loop_grouping 为 31.3%）：`DESIGN.md` §7.17。
+- **内网 GPU 启用步骤（2026-12-10，意图编码器切到 V100；可直接转交部署侧）**：
+  目的：把 R2 的编码环节（耗时大头，CPU 冷编码 0.163 s/条、2 天窗口预热 327 分钟）
+  切到单块 V100 上，预期冷启动降到分钟级。单进程单卡即可，8 卡不必用满。
+  1. 安装 CUDA 版 torch（替换部署 venv 里的 CPU wheel；版本须满足
+     `sentence-transformers==6.3.0` 的要求）：
+     ```bash
+     # 从离线 wheelhouse 或内网 PyPI 镜像取与目标 CUDA 版本匹配的 torch wheel
+     pip uninstall -y torch
+     pip install --no-index --find-links <wheelhouse> torch  # CUDA 版
+     python -c "import torch; assert torch.cuda.is_available(), 'CUDA 不可用'; \
+       print(torch.__version__, torch.cuda.device_count())"
+     ```
+     注意：模型权重包（`platform/var/models/bge-m3/`，10 文件 2.27GB）与
+     注册表指纹（`platform/config/model_assets.json`）不变，无需重新分发。
+  2. 启动命令增加环境变量（沿用既有 `cli run` 启动式样，DEPLOYMENT §3.4）：
+     ```bash
+     TRAJ_INTENT_ENCODER=bge-m3 TRAJ_ENCODER_DEVICE=cuda:0 \
+       python -m platform.app.cli run --profile selfhosted-v4 \
+       --base-url http://langfuse.internal --db platform/var/traj-engine.db --scheduler
+     ```
+     `TRAJ_ENCODER_DEVICE` 只接受 `cpu` / `cuda` / `cuda:<n>`；填了不可用设备
+     （含 CPU-only torch、索引越界）服务**启动即失败并报修复指引**，不会静默
+     回退 CPU。GPU 可选调大批量：`TRAJ_ENCODER_BATCH_SIZE=128`。
+  3. 重启服务后触发一次 R2：首次 R2 由 GPU 冷编码（GPU 向量和历史 CPU 向量
+     分键存储，不会混用；embedding 缓存是丢弃性文件，重算即为全部代价）。
+  4. 验证：Run 详情的模型资产溯源里 `intent_encoder.device` 应为 `cuda:0`；
+     冷编码吞吐预期 50–200 texts/s（CPU 基准 9.1 texts/s）。
+  口径提醒：切到 GPU 后该部署的 `structure_version` 与 CPU 基线**不可比**
+  （向量数值基不同），但同设备内重复运行是确定性的。决策与被拒方案记录：
+  `DESIGN.md` §7.18。
 
 ## 4. 结果解读
 
