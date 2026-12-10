@@ -76,8 +76,11 @@ def i_single_dim_collapse():
             "retry_count": 0, "error_ratio": 0.0, "loop_count": 0, "guard_hits": 0,
             "traceable_number_ratio": 1.0, "missing_field_ratio": 0.0, "n_spans": 4,
             "action_seq": ["a"], "spans": [], "flags": {}}
+    # ontA declares number_traceable (no floor -> detect.TR_FLOOR default 0.5), so a real
+    # detect run threads traceable_floor=0.5 into the struct; the fixture must match that or
+    # the t0_result_broken veto never fires and the collapse drops to the graded channel only.
     det = {"struct": {"missing_frac": 0.0, "illegal_actions": [], "unfinished": 0.0,
-                      "required": ["a"]}, "conf": 1.0}
+                      "required": ["a"], "traceable_floor": 0.5}, "conf": 1.0}
     good = score.score_one(dict(base), {"cell": None, "novelty": False}, det, art, get_ontology("ontA"))
     bad = dict(base)
     bad["traceable_number_ratio"] = 0.0
