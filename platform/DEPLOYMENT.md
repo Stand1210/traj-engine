@@ -436,6 +436,17 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
     E1 行为（轨迹自带 `embedding` 字段，缺失即 Run 失败）。
   - `TRAJ_MODEL_ROOT` / `TRAJ_EMBEDDING_CACHE` / `TRAJ_ENCODER_BATCH_SIZE`
     （默认 32）：可选覆盖。
+  - `TRAJ_ENCODER_DEVICE`（默认 `cpu`）：推理设备。内网 GPU 主机装 CUDA
+    版 torch 后设 `cuda:0` 即用单卡跑 bge-m3（单进程单卡，不用 8 卡池）。
+    请求 `cuda:N` 但该设备不存在（含 CPU-only torch 或索引越界）时**服务
+    启动即失败并给出修复指引，绝不静默回退 CPU**。设备名只支持
+    `cpu` / `cuda` / `cuda:<n>`，非法值同样失败。
+- **GPU 向量口径**（2026-12-10 起）：CPU 与 CUDA 的 matmul 在 ~1e-6 浮点级
+  不同；`device` 非 `cpu` 时参与 embedding 缓存指纹（`encode_config.device`），
+  即 GPU 向量与历史 CPU 向量**存储在不同 key 下，永不可能混用**；`cpu`
+  设备的指纹保持旧版本逐字节不变，升级不触发 CPU 缓存重算。部署内选一个
+  设备后不再切换即可；Run provenance 的 `model_assets_json.intent_encoder`
+  新增 `device` 字段记录当时设备。
 - **embedding 缓存**：`platform/var/embedding-cache.db`（独立 SQLite/WAL，
   可随时删除，代价仅为重算）；缓存 key 绑定模型指纹 + 输入构造版本 +
   编码配置版本，跨模型/跨预处理不可能误命中。
@@ -445,6 +456,10 @@ M3.4 calibration deployment: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
 - **对既有库的影响**：无 DDL 变更；`cohort_runs.model_assets_json`
   provenance 新增 `cache_fingerprint` 字段（JSON 内嵌，无需迁移）。
   旧空 embedding 冻结结构仍按 E1 门禁拒绝 R1 复用，需触发新 R2。
+- **GPU 加速预期**（2026-12-10 决策）：R2 耗时几乎全在编码线性项
+  （0.163 s/条 CPU 冷编码，opencode 2 天窗口预热 327 分钟）；V100 单卡
+  批推理预期 50–200 texts/s，冷启动从小时级降到分钟级。8 卡 `encode_multi_
+  process` 池化与离线预热方案被否（改动大/需运维衔接，DESIGN §7.18）。
 
 ### 3.13 E6 内网部署治理记录（2026-11-28）
 

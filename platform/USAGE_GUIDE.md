@@ -255,7 +255,12 @@ M3.4 calibration usage: [`M3_4_CALIBRATION.md`](M3_4_CALIBRATION.md).
   1. **平台编码器**（推荐）：启动后端时设置 `TRAJ_INTENT_ENCODER=bge-m3`，
      服务启动即离线加载本地权重（约 9.5s），对每个意图文本生成 1024 维
      embedding；可选 `TRAJ_MODEL_ROOT` / `TRAJ_EMBEDDING_CACHE` /
-     `TRAJ_ENCODER_BATCH_SIZE` 覆盖默认路径与批量。
+     `TRAJ_ENCODER_BATCH_SIZE` 覆盖默认路径与批量；
+     `TRAJ_ENCODER_DEVICE`（默认 `cpu`）可把推理切到 GPU：主机装好 CUDA 版
+     torch 后设 `cuda:0` 即可单卡加速 R2 的编码环节（R2 冷缓存时全速，
+     聚类/detect 仍走 CPU）。设备不存在（含 CPU-only torch、索引越界）时
+     **服务启动即失败**，绝不静默回退 CPU；换设备后首次 R2 冷启动由所选
+     设备重算缓存（GPU 向量与 CPU 向量分键存储、不会混用）。
   2. **轨迹自带**：trace metadata 中的 `embedding` 字段。
 - 两者都不可用时 Run **直接失败**（不会"看似成功"地跑完全程）；
   编码器权重缺失或 hash 不符时**服务启动即失败**，错误信息含修复指引。

@@ -240,6 +240,78 @@ class CacheTest(unittest.TestCase):
             encoder.cache_fingerprint(), other.cache_fingerprint()
         )
 
+    def test_cpu_fingerprint_unchanged_by_device_field(self):
+        # The default cpu encoder's encode_config must NOT carry "device":
+        # adding the key unconditionally would rotate every cache fingerprint
+        # and invalidate the existing cpu cache on upgrade.
+        cfg = _fake_encoder().encode_config()
+        self.assertNotIn("device", cfg)
+
+    def test_gpu_device_isolates_cache_keys(self):
+        import unittest.mock as mock
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = ie.EmbeddingCache(Path(tmp) / "cache.db")
+            cpu = _fake_encoder(cache=cache)
+            with mock.patch.object(ie, "_cuda_device_available", lambda d: True):
+                gpu = ie.BgeM3IntentEncoder(
+                    _asset(), Path("."), batch_size=4, cache=cache,
+                    eager=False, device="cuda:0",
+                )
+            gpu._model = FakeSTModel(1024)
+            self.assertNotEqual(
+                cpu.cache_fingerprint(), gpu.cache_fingerprint()
+            )
+            self.assertNotEqual(cpu._cache_key("alpha"), gpu._cache_key("alpha"))
+            first = cpu.encode(["alpha"])
+            second = gpu.encode(["alpha"])
+            # neither device reuses the other's stored vector
+            self.assertEqual([1], cpu._model.batch_calls)
+            self.assertEqual([1], gpu._model.batch_calls)
+            self.assertEqual(first, cpu.encode(["alpha"]))
+            self.assertEqual([1], cpu._model.batch_calls)
+            self.assertIn("cuda:0", gpu.encode_config()["device"])
+
+
+class DeviceGateTest(unittest.TestCase):
+    """TRAJ_ENCODER_DEVICE wiring: cuda without a usable GPU fails loudly."""
+
+    def test_cuda_requested_but_unavailable_refuses_startup(self):
+        # The dev box runs a +cpu torch wheel; requesting cuda:0 must raise
+        # with remediation text instead of silently falling back to cpu.
+        if ie._cuda_device_available("cuda:0"):
+            self.skipTest("host has a usable CUDA device")
+        with self.assertRaisesRegex(
+            EncoderContractError, "not usable"
+        ):
+            ie.BgeM3IntentEncoder(_asset(), Path("."), eager=False, device="cuda:0")
+
+    def test_bogus_device_string_refused(self):
+        with self.assertRaisesRegex(EncoderContractError, "not usable"):
+            ie.BgeM3IntentEncoder(_asset(), Path("."), eager=False, device="gpu:0")
+
+    def test_env_device_threads_through(self):
+        engine = types.SimpleNamespace(intent_encoder=None)
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(EncoderContractError, "not usable"):
+                ie.configure_engine_from_env(
+                    engine,
+                    env={
+                        "TRAJ_INTENT_ENCODER": "bge-m3",
+                        "TRAJ_ENCODER_DEVICE": "cuda:7",
+                        "TRAJ_EMBEDDING_CACHE": str(Path(tmp) / "cache.db"),
+                    },
+                )
+
+    def test_default_env_device_is_cpu(self):
+        # empty/absent device env keeps the old cpu behavior: construction
+        # with a fake model works even when torch is CPU-only.
+        engine = types.SimpleNamespace(intent_encoder=None)
+        encoder = ie.BgeM3IntentEncoder(
+            _asset(), Path("."), eager=False,
+            device=(dict().get("TRAJ_ENCODER_DEVICE") or "cpu"),
+        )
+        self.assertEqual("cpu", encoder.device)
+
 
 class EnvWiringTest(unittest.TestCase):
     def test_disabled_without_env(self):

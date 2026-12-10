@@ -3,7 +3,8 @@
 Implements platform/EMBEDDING_REMEDIATION_PLAN.md phase E2:
 - offline loader that verifies every pinned weight file SHA-256 before load
   and refuses to start on mismatch; no network access is ever attempted;
-- batched, deterministic CPU inference via sentence-transformers;
+- batched, deterministic inference via sentence-transformers on a
+  configurable device (default CPU; e.g. ``cuda:0`` on GPU hosts);
 - a SQLite embedding cache whose keys bind model fingerprint, input
   construction version and per-text hash, so stale reuse across model or
   preprocessing changes is impossible by construction.
@@ -53,6 +54,31 @@ _MISSING_DEPS_REMEDIATION = (
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _cuda_device_available(device: str) -> bool:
+    """True when torch sees the requested CUDA device. Import failures and
+    CPU-only torch builds answer False -- the caller turns that into a loud
+    startup error, never a silent CPU fallback."""
+    spec = str(device).strip().lower()
+    if not spec.startswith("cuda"):
+        return False
+    index = 0
+    if ":" in spec:
+        try:
+            index = int(spec.split(":", 1)[1])
+        except ValueError:
+            return False
+    try:
+        import torch
+    except ImportError:
+        return False
+    try:
+        if not torch.cuda.is_available():
+            return False
+        return 0 <= index < torch.cuda.device_count()
+    except Exception:
+        return False
 
 
 class EmbeddingCache:
@@ -124,12 +150,23 @@ class BgeM3IntentEncoder:
         batch_size: int = 32,
         cache: EmbeddingCache | None = None,
         eager: bool = True,
+        device: str = "cpu",
     ):
         if batch_size < 1:
             raise EncoderContractError("encoder batch_size must be at least 1")
+        device = str(device or "cpu").strip() or "cpu"
+        if device != "cpu" and not _cuda_device_available(device):
+            raise EncoderContractError(
+                f"encoder device '{device}' is not usable: torch is CPU-only or the "
+                f"GPU index is absent; remediation: install the CUDA build of torch "
+                "for the target GPUs (see DEPLOYMENT.md encoder device section), fix "
+                "TRAJ_ENCODER_DEVICE, or set it back to 'cpu'; the encoder never "
+                "silently falls back to CPU"
+            )
         self._asset = asset
         self._model_root = Path(model_root)
         self._batch_size = int(batch_size)
+        self._device = device
         self._cache = cache
         self._model = None
         self._encode_lock = threading.Lock()
@@ -145,13 +182,26 @@ class BgeM3IntentEncoder:
     def batch_size(self) -> int:
         return self._batch_size
 
+    @property
+    def device(self) -> str:
+        return self._device
+
     def encode_config(self) -> dict:
-        return {
+        cfg = {
             "input_version": INTENT_INPUT_VERSION,
             "encode_version": ENCODE_CONFIG_VERSION,
             "normalization": self._asset.normalization,
             "dtype": "float32",
         }
+        if self._device != "cpu":
+            # CPU and CUDA matmuls differ at ~1e-6 float level. Non-cpu
+            # devices ride in the cache fingerprint so their vectors are
+            # stored under different keys than cpu vectors and an embedding
+            # pool can never mix the two bases. The cpu key stays byte-for-
+            # byte identical to pre-device versions, so upgrading does not
+            # invalidate the existing cpu cache.
+            cfg["device"] = self._device
+        return cfg
 
     def cache_fingerprint(self) -> str:
         return self._cache_fingerprint
@@ -212,7 +262,7 @@ class BgeM3IntentEncoder:
         os.environ["HF_HUB_OFFLINE"] = "1"
         os.environ["TRANSFORMERS_OFFLINE"] = "1"
         try:
-            return SentenceTransformer(str(self._model_root), device="cpu")
+            return SentenceTransformer(str(self._model_root), device=self._device)
         except Exception as error:
             raise EncoderContractError(
                 f"failed to load offline model from {self._model_root}: {error}; "
@@ -310,6 +360,7 @@ def load_intent_encoder(
     cache_path: str | Path | None = None,
     batch_size: int = 32,
     eager: bool = True,
+    device: str = "cpu",
 ) -> BgeM3IntentEncoder:
     """Verify the pinned asset and return a ready-to-use offline encoder."""
     registry = load_asset_registry(registry_path)
@@ -317,7 +368,7 @@ def load_intent_encoder(
     root = Path(model_root) if model_root else ROOT / str(asset.cache_dir)
     cache = EmbeddingCache(cache_path or DEFAULT_CACHE_PATH)
     return BgeM3IntentEncoder(
-        asset, root, batch_size=batch_size, cache=cache, eager=eager
+        asset, root, batch_size=batch_size, cache=cache, eager=eager, device=device
     )
 
 
@@ -326,7 +377,10 @@ def configure_engine_from_env(engine, env: dict | None = None):
 
     ``TRAJ_INTENT_ENCODER`` names a registry entry (empty/absent disables the
     encoder, preserving trace-field embedding behavior). Optional overrides:
-    ``TRAJ_MODEL_ROOT``, ``TRAJ_EMBEDDING_CACHE``, ``TRAJ_ENCODER_BATCH_SIZE``.
+    ``TRAJ_MODEL_ROOT``, ``TRAJ_EMBEDDING_CACHE``, ``TRAJ_ENCODER_BATCH_SIZE``,
+    ``TRAJ_ENCODER_DEVICE`` (``cpu`` default; e.g. ``cuda:0`` to run inference
+    on one GPU -- requires a CUDA torch build on the host, startup fails loudly
+    otherwise; one process uses one device, not the pool).
     Load failures raise EncoderContractError so service startup fails loudly
     with an actionable message instead of running degraded.
     """
@@ -341,6 +395,7 @@ def configure_engine_from_env(engine, env: dict | None = None):
         model_root=env.get("TRAJ_MODEL_ROOT") or None,
         cache_path=env.get("TRAJ_EMBEDDING_CACHE") or None,
         batch_size=batch_size,
+        device=(env.get("TRAJ_ENCODER_DEVICE") or "cpu").strip() or "cpu",
     )
     engine.intent_encoder = encoder
     return encoder

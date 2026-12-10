@@ -182,6 +182,7 @@ def build_model_assets(encoder: IntentEncoder | None, embedding_dimension: int) 
                 **encoder.asset.provenance(),
                 "fingerprint": encoder.asset.fingerprint(),
                 "cache_fingerprint": cache_fingerprint,
+                "device": getattr(encoder, "device", "cpu"),
             }
             if encoder is not None
             else None

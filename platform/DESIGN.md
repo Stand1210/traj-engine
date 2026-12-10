@@ -1751,6 +1751,45 @@ input 降解 / metadata 优先级 / 非 TOOL 不受影响 / 缺失仍 None）；
 
 ---
 
+### 7.18 ★决策：意图编码器设备可配置（默认 CPU，内网 GPU 设 `cuda:0`，2026-12-10 用户拍板）
+
+**背景**：内网主机有 8 块 NVIDIA V100。R2 耗时几乎全在编码线性项（CPU 冷编码
+0.163 s/条，opencode 2 天窗口预热实测 327.7 分钟）；聚类/detect/score 是
+kernel 标准库 CPU 工作，GPU 无法加速。冷缓存 R2 在 CPU 上是小时级，V100 单卡
+批推理预期 50–200 texts/s，把冷启动压到分钟级。
+
+**定案**：
+
+- `TRAJ_ENCODER_DEVICE` env（默认 `cpu`；只支持 `cpu` / `cuda` / `cuda:<n>`），
+  经 `configure_engine_from_env` → `load_intent_encoder` → `SentenceTransformer(
+  device=...)`。单进程单卡即可，不做 8 卡池。
+- **设备门控放构造函数**：`cuda:N` 但 torch 为 CPU-only 或索引越界 ⟹ 抛
+  EncoderContractError 且**服务启动失败**——沿用「无静默降级」红线，绝不
+  静默回退 CPU。
+- **缓存指纹隔离**：CPU 与 CUDA matmul 在 ~1e-6 浮点级不同；`device` 非 `cpu`
+  时进 `encode_config`（参与缓存指纹），GPU 向量与历史 CPU 向量存不同 key，
+  同一缓存池不可能混两种数值基。`cpu` 设备的指纹与升级前逐字节一致（
+  `encode_config` 不含 `device` 键），CPU 存量缓存升级不重算。
+- Run provenance：`model_assets_json.intent_encoder` 新增 `device` 字段。
+
+**被拒方案**：
+
+- 8 卡 `encode_multi_process` 池化：单卡对当前数据量已足（opencode 2 天窗口
+  distinct 文本仅 ~721），池化要重构懒加载 + 编码锁的模型生命周期，改动/风险
+  与收益不匹配。
+- 离线预热脚本（GPU 灌缓存、服务仍 CPU）：只能预处理已入库文本，未来新
+  intent 文本仍会走 CPU 现算 miss 路径，治标不治本。
+- device 无条件进 `encode_config`（含 `cpu`）：缓存指纹全量旋转、CPU 存量
+  缓存报废，不必要。
+- fp16/半精度推理加速：向量的数值基改变且对聚类无需求，保持 float32。
+
+**影响**：仅平台层（`platform/app/intent_encoder.py` / `encoder.py`），
+kernel 与 `code_hash` 闭包不变；bench 八档与 `reports/` 无需任何重跑。
+内网侧动作：装 CUDA 版 torch wheel → 设 `TRAJ_ENCODER_DEVICE=cuda:0` →
+重启服务（首次冷启动是 GPU 编码）。
+
+---
+
 ## 8. 待决清单
 
 | # | 议题 | 状态 | 备注 |
